@@ -98,7 +98,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `controls.defaultDays` | no | Days of look-back for the default start date (default `13`) |
 | `controls.defaultGranularity` | no | Initial granularity for `gGroup()` (`day`/`week`/`month`, default `week`) |
 | `controls.compare` | no | Adds a "Compare to" choice inside the date picker and passes it to every tab as `ctx.compare`. `true`, or `{ options: [...] }`. See [Compare calendar](#compare-calendar-controlscompare). Default off |
-| `filters` | no | Map of `{ id: { label, options, default?, allLabel?, required? } }`. `options` is an array of strings or `{ value, label }`, or an async function returning one. Rendered as a dropdown, shown only on tabs that list the id |
+| `filters` | no | Map of `{ id: { label, options, default?, allLabel?, required? } }`. `options` is an array of strings or `{ value, label }`, or an async function returning one. Rendered as a dropdown, shown only on tabs that list the id. Options are filled once; for a filter whose options depend on another filter, see [Cascading filters](#cascading-filters) |
 | `tabs[]` | yes | One entry per nav item (see below) |
 | `initialTab` | no | Tab id to open first (default first tab) |
 
@@ -115,6 +115,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `filters` | no | Array of filter ids to show on this tab |
 | `granularity` | no | `true` to show the Daily/Weekly/Monthly selector on this tab |
 | `dateRange` | no | `false` hides the date control while this tab is active and passes it `ctx.dates` as `null` (and no `ctx.compare`), the same as `controls.dateRange: false` but for one tab. For tabs whose data ignores the selected range (for example a fixed month-to-date view). The selected range is kept and comes back on the other tabs. Use this instead of hiding `#ctrl-dates` from page code; that id and the sidebar stay internal |
+| `defaultRange` | no | `({ s, e, today }) => ({ s, e })`. Opening this tab commits the returned range (YYYY-MM-DD, `s <= e`) and updates the date label before the tab loads; `s` / `e` passed in are the range committed before the tab opened. The picker stays usable on the tab, so a viewer can pick another range (for example a past month). Leaving for a tab without `defaultRange` restores the range from before, so the default never leaks into other tabs; moving between two tabs that both have one applies each default and still restores the original range at the end. Clicking the open tab again keeps the viewer's range. A function that throws or returns an invalid range leaves the range alone. It must return `{ s, e }` directly, not a Promise: an async function's result is ignored. A page that needs the latest data day should fetch it once at startup into a variable and fall back to `e` until it arrives. Example, month to date ending on the latest data day: `let latest = null; runQuery('SELECT MAX(date) AS d FROM ...').then(r => { latest = r[0] && r[0].d; });` then `defaultRange: ({ e }) => ({ s: startOfMonth(latest || e), e: latest || e })`. Use this instead of writing `#f10-start`, `#f10-end` or the date label from page code |
 | `body` | yes | HTML for the section's inner content (the element ids your `load` writes into) |
 | `load` | yes | `async (ctx) => {…}` — runs the SQL and renders. Throwing surfaces a tidy error in the tab; the shell handles the loading overlay |
 
@@ -159,6 +160,9 @@ so each tab uses its own window) until the viewer picks dates, and no button is
 highlighted. So `ctx.compare.s` and `e` are never null unless the mode is `auto`.
 When the committed choice differs from the starting one, a short
 note (for example "vs previous year", or the custom dates) shows under the date trigger.
+Custom dates in a different year from the main range show the year on each date
+(for example "1 Dec 2025"), in the note and in the picker; dates in the same year
+show without it.
 `prev` and `year` follow the date range when it changes; a custom window stays
 until the viewer changes it. Choosing Custom dates without picking a day keeps the
 previous choice. A tab uses it like this:
@@ -173,6 +177,42 @@ load: async (ctx) => {
 
 Without `controls.compare` (or with `controls.dateRange: false`) nothing is added
 and `ctx` has no `compare` key.
+
+### Cascading filters
+
+The shell fills each filter's options once (a static list, or an async function
+called once with no arguments) and does not refill one filter when another
+changes. For a filter whose options depend on other filters or on the date range
+(for example campaigns within the chosen region), the page fills it:
+
+1. Give the dependent filter `options: []` so the shell never writes options of its own.
+2. In the tab's `load(ctx)`, after its query, replace the options of
+   `#f-{filterId}` from the rows, keeping the current value if it is still offered
+   and falling back to `''` (All) if not. Before refilling, check that
+   `ctx.filters` still matches the current parent select value, and skip the
+   refill if it does not: a later change started a newer load, and an older query
+   that finishes last must not overwrite its options.
+3. On each parent filter's select, add a capture-phase `change` listener that sets
+   the dependent select's value to `''`. It runs before the shell's own listener,
+   so the reload never pairs a new parent value with a stale child value.
+
+```js
+filters: {
+  region:   { label: 'Region', options: ['AU', 'NZ'] },
+  campaign: { label: 'Campaign', allLabel: 'All campaigns', options: [] },
+},
+// in the tab's load(ctx), after the query:
+if(document.getElementById('f-region').value !== ctx.filters.region) return;   // a newer load is on its way
+const sel = document.getElementById('f-campaign'), cur = sel.value;
+sel.innerHTML = '<option value="">All campaigns</option>' + names.map(nm => `<option value="${nm.replace(/"/g, '&quot;')}">${nm}</option>`).join('');
+sel.value = names.includes(cur) ? cur : '';
+// once, after renderGrowthDashboard:
+document.getElementById('f-region').addEventListener('change', () => { document.getElementById('f-campaign').value = ''; }, true);
+```
+
+Rebuild the options after the query (after the first `await`), not before it: the
+shell fills `options: []` in a microtask right after the first load starts.
+`test/filters.test.js` covers this pattern.
 
 ## Tables
 
@@ -385,7 +425,7 @@ Client code may use the functions, globals, element ids and CSS classes below, a
 nothing else from the framework. They are covered by semver: a minor or patch release keeps
 them working; removing or changing one is a major release. Everything else (for
 example `F10G`, `loadActive`, `switchTab`, `getCtx`, `showError`, `f10PacingChart`,
-the `dr*` and `f10Cmp*` helpers, `#f10-dr-pop` and the rest of the date picker's
+the `dr*` and `f10Cmp*` helpers, `f10TabRange`, `f10SetRange`, `#f10-dr-pop` and the rest of the date picker's
 markup, `#ctrl-dates` and the other `ctrl-*` wrappers, `#sidebar` and its links, `#{pacingId}-table` and the other ids inside a built-in tab) is internal
 and can change in any release. If a dashboard needs something that is not listed,
 add a general, documented option to the framework instead of reaching in.
@@ -435,7 +475,7 @@ One row per name. In element ids, `{...}` stands for a value from your config.
 | `app` | element id (in the page) | f10-growth-shell.js | Where the dashboard renders |
 | `tab-{tabId}` | element id | f10-growth-shell.js | A tab's section panel |
 | `err-{tabId}` | element id | f10-growth-shell.js | A tab's error slot |
-| `f-{filterId}` | element id | f10-growth-shell.js | A filter's `<select>`: read or set its value, listen for `change` |
+| `f-{filterId}` | element id | f10-growth-shell.js | A filter's `<select>`: read or set its value, listen for `change`, and replace its options as described in [Cascading filters](#cascading-filters) |
 | `refresh-btn` | element id | f10-growth-shell.js | Refresh button: `click()` reloads the active tab |
 | `f10-start` | element id | f10-growth-shell.js | Committed range start (YYYY-MM-DD), read only |
 | `f10-end` | element id | f10-growth-shell.js | Committed range end (YYYY-MM-DD), read only |
@@ -510,6 +550,8 @@ it the way a viewer would:
 | `test/date-picker.test.js` | open, stage, Apply, Cancel, presets, `ctx.dates` |
 | `test/compare.test.js` | `controls.compare` and `ctx.compare`, including a test page that adds a compare calendar without reaching into the picker |
 | `test/pacing.test.js` | `f10PacingTab` with fixtures, `rowFilter` (runQuery stays untouched), `columns`, `platformLabels` |
+| `test/tab-range.test.js` | per-tab `defaultRange`: applied on open, picker usable on the tab, previous range restored on leaving |
+| `test/filters.test.js` | the cascading filter pattern a page uses to refill a dependent filter |
 | `test/defaults.test.js` | a dashboard that uses none of the newer options renders, queries and passes ctx exactly as v0.10.0 did |
 
 `test/fixtures/golden-v0.10.0.json` is the v0.10.0 output for the scenarios in

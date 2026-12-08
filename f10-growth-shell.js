@@ -22,6 +22,7 @@ function renderGrowthDashboard(config){
   const controls = config.controls || {};
   F10G.granularity = controls.defaultGranularity || 'week';
   F10G._filterDefs = config.filters || {};
+  F10G._drSaved = null;
   const cmpOpts = f10CmpOptions(controls);
   const cmpStart = cmpOpts ? (cmpOpts.find(o => o !== 'custom') || 'auto') : null;
   F10G._cmp = cmpOpts ? { options: cmpOpts, start: cmpStart, mode: cmpStart, s: null, e: null, stage: null } : null;
@@ -486,10 +487,19 @@ function f10CmpRender(){
 function f10CmpRenderSel(){
   const st = F10G._cmp.stage, el = document.getElementById('f10-cmp-sel');
   if(!el) return;
+  const dr = F10G._dr, ref = dr.selEnd || dr.selStart || dr.end;     // the main range being staged
   if(st.mode !== 'custom') el.textContent = '';
   else if(!st.selStart) el.textContent = 'Pick a start and end date';
-  else if(!st.selEnd) el.textContent = fmtDay(st.selStart) + ' – pick end date';
-  else el.textContent = fmtRange(st.selStart, st.selEnd);
+  else if(!st.selEnd) el.textContent = f10CmpDay(st.selStart, ref) + ' – pick end date';
+  else el.textContent = f10CmpRange(st.selStart, st.selEnd, ref);
+}
+
+/* fmtDay / fmtRange have no year, so a compare window in another year than the
+   main range (ref, YYYY-MM-DD) shows its year on each date: "1 Dec 2025". */
+function f10CmpDay(d, ref){ return fmtDay(d) + (d.slice(0, 4) !== String(ref).slice(0, 4) ? ' ' + d.slice(0, 4) : ''); }
+function f10CmpRange(s, e, ref){
+  const y = String(ref).slice(0, 4);
+  return (s.slice(0, 4) === y && e.slice(0, 4) === y) ? fmtRange(s, e) : fmtDay(s) + ' ' + s.slice(0, 4) + ' – ' + fmtDay(e) + ' ' + e.slice(0, 4);
 }
 
 /* Called by drApply. A custom choice with no dates picked keeps the previous choice. */
@@ -510,7 +520,7 @@ function f10CmpRenderIndicator(){
   if(!el) return;
   const on = c.mode !== c.start;
   el.hidden = !on;
-  el.textContent = !on ? '' : 'vs ' + (c.mode === 'custom' ? fmtRange(c.s, c.e) : F10_CMP_LABELS[c.mode].toLowerCase());
+  el.textContent = !on ? '' : 'vs ' + (c.mode === 'custom' ? f10CmpRange(c.s, c.e, F10G._dr.end) : F10_CMP_LABELS[c.mode].toLowerCase());
 }
 
 /* The committed choice resolved against the selected range, for ctx.compare. */
@@ -522,8 +532,39 @@ function f10CmpResolve(dates){
   return { mode: 'auto', s: null, e: null };
 }
 
+/* ── Per-tab default range (tab.defaultRange) ──
+   Opening a tab that has defaultRange({ s, e, today }) => { s, e } commits that
+   range (label included) before the tab loads. The picker stays usable on the tab.
+   Leaving for a tab without one restores the range committed before, so a
+   default never leaks into other tabs. Moving between two such tabs applies the
+   new tab's default and still restores the original range at the end. */
+function f10TabRange(prev, tab){
+  const dr = F10G._dr;
+  if(!dr || prev === tab) return;
+  const has = t => !!(t && typeof t.defaultRange === 'function' && t.dateRange !== false);
+  if(has(tab)){
+    if(!F10G._drSaved) F10G._drSaved = { s: dr.start, e: dr.end };
+    let r = null;
+    try { r = tab.defaultRange({ s: F10G._drSaved.s, e: F10G._drSaved.e, today: today() }); } catch(err){ console.error(err); }
+    // Must return { s, e } synchronously; a Promise (or anything invalid) is ignored.
+    if(r && typeof r.then !== 'function' && sqlDate(r.s) && sqlDate(r.e) && r.s <= r.e) f10SetRange(r.s, r.e);
+  } else if(F10G._drSaved){
+    f10SetRange(F10G._drSaved.s, F10G._drSaved.e);
+    F10G._drSaved = null;
+  }
+}
+function f10SetRange(s, e){
+  const dr = F10G._dr;
+  dr.start = s; dr.end = e; dr.selStart = s; dr.selEnd = e; dr.pending = false; dr.hover = null;
+  document.getElementById('f10-start').value = s;
+  document.getElementById('f10-end').value = e;
+  drRenderTrigger();
+  if(F10G._cmp) f10CmpRenderIndicator();
+}
+
 function switchTab(tabId){
   if(!tabId) return;
+  const prevTab = currentTab();
   F10G.tab = tabId;
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   document.querySelectorAll('#sidebar .nav-link').forEach(a => a.classList.remove('active'));
@@ -550,6 +591,7 @@ function switchTab(tabId){
     const dates = document.getElementById('ctrl-dates');
     if(dates) dates.classList.toggle('hidden', !!(tab && tab.dateRange === false));
   }
+  f10TabRange(prevTab, tab);
 
   loadActive();
 }
