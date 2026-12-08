@@ -453,8 +453,8 @@ One row per name. In element ids, `{...}` stands for a value from your config.
 | `subYear` | function | f10-growth-core.js | The same date a year earlier |
 | `diffDays` | function | f10-growth-core.js | Days between two dates |
 | `computePeriods` | function | f10-growth-core.js | Selected, prior-year and prior-period windows (`ctx.dates`) |
-| `fmtDay` | function | f10-growth-core.js | A date as `6 Jun` |
-| `fmtRange` | function | f10-growth-core.js | A range as `6 Jun` to `14 Jun` |
+| `fmtDay` | function | f10-growth-core.js | A date as `5 Nov 2026`; `fmtDay(d, { year: false })` gives `5 Nov` |
+| `fmtRange` | function | f10-growth-core.js | A range as `5 Nov – 18 Nov 2026`; the year is on both ends when they differ |
 | `startOfMonth` | function | f10-growth-core.js | First day of the date's month |
 | `endOfMonth` | function | f10-growth-core.js | Last day of the date's month |
 | `gGroup` | function | f10-growth-core.js | `DATE_TRUNC` SQL for a granularity |
@@ -557,7 +557,8 @@ it the way a viewer would:
 `test/fixtures/golden-v0.10.0.json` is the v0.10.0 output for the scenarios in
 `test/helpers/scenarios.js`, made with `node tools/make-golden.js <dir>` from the
 v0.10.0 files. Regenerate it only when a release deliberately changes default
-output, and say so in the release notes.
+output, and say so in the release notes. It was regenerated once, for v0.11.1,
+for the year added to the date-range label (see Release notes).
 
 ## Theming / branding
 
@@ -586,6 +587,32 @@ Always route client-built filter values through `sqlStr()` and dates through `sq
 ## Versioning
 
 Each release is tagged (e.g. `v0.1.0`). Dashboards pin to a tag in their jsDelivr URLs and bump it to pick up changes. jsDelivr caches tags immutably, so always cut a **new** tag rather than re-pointing an existing one. Semver: patch for fixes, minor for new config/behaviour, major for breaking manifest changes.
+
+## Release notes
+
+### v0.11.1 (unreleased)
+
+Fixes the date-range picker so a person cannot pick the wrong year by accident.
+Found on a client dashboard with an 800-day default window: the calendar opened
+on the month the window started in, two years back, and the label never showed
+the year, so a plausible "1 Aug to 31 Aug" could be picked in the wrong year and
+return an empty dashboard.
+
+- The date label and the selection summary now show the year, for example
+  `5 Nov to 18 Nov 2026`, or `28 Dec 2025 to 4 Jan 2026` when the range crosses
+  a year. **Dashboard owners: the label text changes on every dashboard.** If a
+  page or test reads the label text, expect the year at the end. Tabs that call
+  `fmtDay` or `fmtRange` directly get the year too; pass `{ year: false }` to
+  `fmtDay` for the old text.
+- The calendar opens on the later of the range's start month and the month before
+  its end month, so the end month is the right-hand panel when the range spans
+  months. A range that spans two months is shown in full; a range within one month
+  opens on that month and the next. A long default window opens on the last two months of the range, near
+  the current date, instead of years back at its start. A range picked in the
+  past opens at the end of that range.
+- The compare calendar label is unchanged.
+- `test/fixtures/golden-v0.10.0.json` was regenerated for this change; the date
+  label is the only difference in it.
 
 ## Release process
 

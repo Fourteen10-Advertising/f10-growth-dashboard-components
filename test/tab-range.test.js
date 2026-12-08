@@ -46,15 +46,15 @@ async function render(extra) {
 
 test('opening the tab commits its default range; leaving restores the previous range', async () => {
   const { go, last, range } = await render();
-  assert.deepStrictEqual(range(), ['2026-11-05', '2026-11-18', '5 Nov – 18 Nov']);
+  assert.deepStrictEqual(range(), ['2026-11-05', '2026-11-18', '5 Nov – 18 Nov 2026']);
   await go('pacing');
-  assert.deepStrictEqual(range(), ['2026-11-01', '2026-11-16', '1 Nov – 16 Nov']);
+  assert.deepStrictEqual(range(), ['2026-11-01', '2026-11-16', '1 Nov – 16 Nov 2026']);
   assert.strictEqual(last().tab, 'pacing');
   assert.strictEqual(last().dates.s, '2026-11-01');
   assert.strictEqual(last().dates.e, '2026-11-16');
   assert.deepStrictEqual([last().compare.s, last().compare.e], ['2026-10-16', '2026-10-31'], 'compare follows the default range');
   await go('overview');
-  assert.deepStrictEqual(range(), ['2026-11-05', '2026-11-18', '5 Nov – 18 Nov']);
+  assert.deepStrictEqual(range(), ['2026-11-05', '2026-11-18', '5 Nov – 18 Nov 2026']);
   assert.strictEqual(last().dates.s, '2026-11-05');
 });
 
@@ -66,9 +66,9 @@ test('the picker stays usable on the tab; leaving still restores the range from 
   await pick('2026-10-01', '2026-10-31');                  // review a past month on the tab
   assert.strictEqual(last().tab, 'pacing');
   assert.deepStrictEqual([last().dates.s, last().dates.e], ['2026-10-01', '2026-10-31']);
-  assert.strictEqual(range()[2], '1 Oct – 31 Oct');
+  assert.strictEqual(range()[2], '1 Oct – 31 Oct 2026');
   await go('overview');
-  assert.deepStrictEqual(range(), ['2026-11-02', '2026-11-09', '2 Nov – 9 Nov']);
+  assert.deepStrictEqual(range(), ['2026-11-02', '2026-11-09', '2 Nov – 9 Nov 2026']);
   assert.deepStrictEqual([last().dates.s, last().dates.e], ['2026-11-02', '2026-11-09']);
   await go('pacing');
   assert.deepStrictEqual(range().slice(0, 2), ['2026-11-01', '2026-11-16'], 'the default applies again on the next visit');
@@ -86,7 +86,7 @@ test('moving between two default-range tabs applies each default and restores th
   const { go, range } = await render();
   await go('pacing');
   await go('lastmonth');
-  assert.deepStrictEqual(range(), ['2026-10-01', '2026-10-31', '1 Oct – 31 Oct']);
+  assert.deepStrictEqual(range(), ['2026-10-01', '2026-10-31', '1 Oct – 31 Oct 2026']);
   await go('overview');
   assert.deepStrictEqual(range().slice(0, 2), ['2026-11-05', '2026-11-18']);
 });
