@@ -13,7 +13,7 @@
  *   renderGrowthDashboard(config);
  */
 
-const F10G = { cfg: null, tab: null, granularity: 'week', _filterDefs: {}, _dr: null };
+const F10G = { cfg: null, tab: null, granularity: 'week', _filterDefs: {}, _dr: null, _cmp: null };
 
 function renderGrowthDashboard(config){
   F10G.cfg = config;
@@ -22,6 +22,8 @@ function renderGrowthDashboard(config){
   const controls = config.controls || {};
   F10G.granularity = controls.defaultGranularity || 'week';
   F10G._filterDefs = config.filters || {};
+  const cmpOpts = f10CmpOptions(controls);
+  F10G._cmp = cmpOpts ? { options: cmpOpts, mode: cmpOpts[0], s: null, e: null, stage: null } : null;
 
   /* ── Sidebar nav, grouped ── */
   const groups = [];
@@ -56,7 +58,7 @@ function renderGrowthDashboard(config){
               <button type="button" class="dr-nav" data-nav="-1" aria-label="Previous month">‹</button>
               <button type="button" class="dr-nav" data-nav="1" aria-label="Next month">›</button>
             </div>
-            <div class="dr-months" id="f10-dr-months"></div>
+            <div class="dr-months" id="f10-dr-months"></div>${cmpOpts ? f10CmpHTML(cmpOpts) : ''}
             <div class="dr-foot">
               <span class="dr-sel" id="f10-dr-sel"></span>
               <span class="dr-actions">
@@ -66,7 +68,7 @@ function renderGrowthDashboard(config){
             </div>
           </div>
         </div>
-      </div>
+      </div>${cmpOpts ? '<span class="dr-compare-ind" id="f10-cmp-ind" hidden></span>' : ''}
     </div>`;
   const filterHTML = Object.entries(F10G._filterDefs).map(([id, def]) =>
     `<div class="ctrl hidden" id="ctrl-f-${id}"><label>${def.label || id}</label>
@@ -224,6 +226,7 @@ function initDateRange(controls){
   months.addEventListener('mouseover', (ev) => { const c = ev.target.closest('.dr-day'); if(c && c.dataset.d && F10G._dr.pending){ F10G._dr.hover = c.dataset.d; drPaint(); } });
   document.getElementById('f10-dr-apply').addEventListener('click', drApply);
   document.getElementById('f10-dr-cancel').addEventListener('click', drClose);
+  if(F10G._cmp) f10CmpWire();
 
   drRenderPresets();
   drRenderTrigger();
@@ -241,6 +244,7 @@ function drOpen(){
   if (window.F10A) F10A.track('date_picker_opened', {});
   drRenderMonths();
   drRenderFoot();
+  if(F10G._cmp) f10CmpOpen();
 }
 function drClose(){
   const pop = document.getElementById('f10-dr-pop');
@@ -262,19 +266,26 @@ function drShiftMonth(delta){
 function drPickDay(d){
   const dr = F10G._dr;
   dr.source = 'manual';
-  if(!dr.pending){
-    dr.selStart = d; dr.selEnd = null; dr.pending = true; dr.hover = d;
-  } else {
-    const anchor = dr.selStart;
-    dr.selStart = d < anchor ? d : anchor;
-    dr.selEnd = d < anchor ? anchor : d;
-    dr.pending = false; dr.hover = null;
-  }
+  drStagePick(dr, d);
   /* Repaint highlights in place rather than rebuilding the grid. Rebuilding
      (innerHTML) would replace the day nodes mid-interaction, so a second click
      would land on a node that no longer exists and never fire. */
   drPaint();
   drRenderFoot();
+}
+
+/* First click starts a range, second click closes it (in either order). Works
+   on any staged selection { selStart, selEnd, pending, hover }: the main range
+   and the compare range share it. */
+function drStagePick(st, d){
+  if(!st.pending){
+    st.selStart = d; st.selEnd = null; st.pending = true; st.hover = d;
+  } else {
+    const anchor = st.selStart;
+    st.selStart = d < anchor ? d : anchor;
+    st.selEnd = d < anchor ? anchor : d;
+    st.pending = false; st.hover = null;
+  }
 }
 
 function drApply(){
@@ -284,6 +295,7 @@ function drApply(){
   dr.start = s; dr.end = e; dr.pending = false; dr.hover = null;
   document.getElementById('f10-start').value = s;
   document.getElementById('f10-end').value = e;
+  if(F10G._cmp) f10CmpCommit();
   drRenderTrigger();
   drClose();
   if (window.F10A) F10A.track('date_range_changed', {
@@ -346,16 +358,16 @@ function drRenderMonths(){
 /* Update only the highlight classes on the existing day buttons, leaving the
    DOM nodes intact so in-flight clicks still register. Used for selection and
    hover; a full drRenderMonths rebuild is only for view changes (open/nav/preset). */
-function drPaint(){
-  const host = document.getElementById('f10-dr-months');
+function drPaint(hostId = 'f10-dr-months', st = F10G._dr){
+  const host = document.getElementById(hostId);
   if(!host) return;
   host.querySelectorAll('.dr-day').forEach(el => {
-    if(el.dataset && el.dataset.d) el.className = drDayClass(el.dataset.d);
+    if(el.dataset && el.dataset.d) el.className = drDayClass(el.dataset.d, st);
   });
 }
 
-function drDayClass(d){
-  const dr = F10G._dr;
+function drDayClass(d, st = F10G._dr){
+  const dr = st;
   let s, e;
   if(dr.pending){
     const h = dr.hover || dr.selStart;
@@ -370,17 +382,142 @@ function drDayClass(d){
   return cls;
 }
 
-function drMonthHTML(year, month){
+function drMonthHTML(year, month, st = F10G._dr){
   const lead = (new Date(year, month, 1).getDay() + 6) % 7;
   const dim = new Date(year, month + 1, 0).getDate();
   let cells = '';
   for(let i = 0; i < lead; i++) cells += '<span class="dr-day empty"></span>';
   for(let d = 1; d <= dim; d++){
     const ymd = year + '-' + drPad2(month + 1) + '-' + drPad2(d);
-    cells += `<button type="button" class="${drDayClass(ymd)}" data-d="${ymd}">${d}</button>`;
+    cells += `<button type="button" class="${drDayClass(ymd, st)}" data-d="${ymd}">${d}</button>`;
   }
   const dow = DR_DOW.map(x => `<span class="dr-dow">${x}</span>`).join('');
   return `<div class="dr-month"><div class="dr-month-title">${DR_MONTHS[month]} ${year}</div><div class="dr-grid">${dow}${cells}</div></div>`;
+}
+
+/* ── Compare-to control (config.controls.compare) ──
+   An opt-in "Compare to" row inside the date picker, so a dashboard can let the
+   viewer choose the comparison window without touching the picker's DOM. Choices:
+     auto:   no override; each tab uses its own default from ctx.dates
+     prev:   the previous period (ctx.dates.ppS / ppE)
+     year:   the same period last year (ctx.dates.pyS / pyE)
+     custom: a range picked on a one-month calendar
+   The choice is staged with the date range and committed by the same Apply, then
+   reaches every load(ctx) as ctx.compare = { mode, s, e }. The first listed
+   option is the starting choice. */
+const F10_CMP_LABELS = { auto: 'Tab default', prev: 'Previous period', year: 'Previous year', custom: 'Custom dates' };
+
+function f10CmpOptions(controls){
+  const c = controls.compare;
+  if(!c || controls.dateRange === false) return null;
+  const list = Array.isArray(c.options) ? c.options : ['prev', 'year', 'custom'];
+  const opts = list.filter((o, i) => F10_CMP_LABELS[o] && list.indexOf(o) === i);
+  return opts.length ? opts : null;
+}
+
+function f10CmpHTML(opts){
+  const btns = opts.map(o => `<button type="button" data-cmp="${o}">${F10_CMP_LABELS[o]}</button>`).join('');
+  const cal = opts.includes('custom') ? `
+              <div class="dr-compare-cal" id="f10-cmp-cal" hidden>
+                <div class="dr-compare-nav">
+                  <button type="button" class="dr-cmp-nav" data-nav="-1" aria-label="Previous month">‹</button>
+                  <button type="button" class="dr-cmp-nav" data-nav="1" aria-label="Next month">›</button>
+                </div>
+                <div id="f10-cmp-month"></div>
+              </div>` : '';
+  return `
+            <div class="dr-compare" id="f10-cmp">
+              <div class="dr-compare-row"><span class="dr-compare-label">Compare to</span><div class="seg" id="f10-cmp-modes">${btns}</div><span class="dr-sel" id="f10-cmp-sel"></span></div>${cal}
+            </div>`;
+}
+
+function f10CmpWire(){
+  document.querySelectorAll('#f10-cmp-modes button').forEach(b => b.addEventListener('click', () => {
+    F10G._cmp.stage.mode = b.dataset.cmp;
+    f10CmpRender();
+  }));
+  const month = document.getElementById('f10-cmp-month');
+  if(!month) return;
+  document.querySelectorAll('#f10-cmp-cal .dr-cmp-nav').forEach(b => b.addEventListener('click', () => {
+    const st = F10G._cmp.stage;
+    let m = st.viewM + parseInt(b.dataset.nav, 10), y = st.viewY;
+    while(m < 0){ m += 12; y--; }
+    while(m > 11){ m -= 12; y++; }
+    st.viewY = y; st.viewM = m;
+    f10CmpRender();
+  }));
+  month.addEventListener('click', (ev) => {
+    const c = ev.target.closest('.dr-day');
+    if(!c || !c.dataset.d) return;
+    drStagePick(F10G._cmp.stage, c.dataset.d);
+    drPaint('f10-cmp-month', F10G._cmp.stage);
+    f10CmpRenderSel();
+  });
+  month.addEventListener('mouseover', (ev) => {
+    const c = ev.target.closest('.dr-day'), st = F10G._cmp.stage;
+    if(c && c.dataset.d && st.pending){ st.hover = c.dataset.d; drPaint('f10-cmp-month', st); }
+  });
+  f10CmpRenderIndicator();
+}
+
+/* Each open stages the committed choice, like the main range. The calendar opens
+   on the committed custom range, else on the month before the selected start. */
+function f10CmpOpen(){
+  const c = F10G._cmp;
+  const anchor = c.s || f10CmpShiftMonth(F10G._dr.start || today(), -1);
+  const a = new Date(anchor + 'T00:00:00');
+  c.stage = { mode: c.mode, selStart: c.s, selEnd: c.e, pending: false, hover: null, viewY: a.getFullYear(), viewM: a.getMonth() };
+  f10CmpRender();
+}
+function f10CmpShiftMonth(d, k){ const dt = new Date(d + 'T00:00:00'); dt.setDate(1); dt.setMonth(dt.getMonth() + k); return dt.getFullYear() + '-' + drPad2(dt.getMonth() + 1) + '-01'; }
+
+function f10CmpRender(){
+  const st = F10G._cmp.stage;
+  document.querySelectorAll('#f10-cmp-modes button').forEach(b => b.classList.toggle('active', b.dataset.cmp === st.mode));
+  const cal = document.getElementById('f10-cmp-cal');
+  if(cal){
+    cal.hidden = st.mode !== 'custom';
+    document.getElementById('f10-cmp-month').innerHTML = drMonthHTML(st.viewY, st.viewM, st);
+  }
+  f10CmpRenderSel();
+}
+function f10CmpRenderSel(){
+  const st = F10G._cmp.stage, el = document.getElementById('f10-cmp-sel');
+  if(!el) return;
+  if(st.mode !== 'custom') el.textContent = '';
+  else if(!st.selStart) el.textContent = 'Pick a start and end date';
+  else if(!st.selEnd) el.textContent = fmtDay(st.selStart) + ' – pick end date';
+  else el.textContent = fmtRange(st.selStart, st.selEnd);
+}
+
+/* Called by drApply. A custom choice with no dates picked keeps the previous choice. */
+function f10CmpCommit(){
+  const c = F10G._cmp, st = c.stage;
+  if(!st) return;
+  if(st.mode === 'custom' && !st.selStart) return;
+  const before = c.mode + c.s + c.e;
+  c.mode = st.mode;
+  if(st.mode === 'custom'){ c.s = st.selStart; c.e = st.selEnd || st.selStart; }
+  f10CmpRenderIndicator();
+  if(before !== c.mode + c.s + c.e && window.F10A) F10A.track('compare_changed', { mode: c.mode, start: c.s, end: c.e });
+}
+
+/* Shown under the date trigger whenever the choice differs from the starting one. */
+function f10CmpRenderIndicator(){
+  const c = F10G._cmp, el = document.getElementById('f10-cmp-ind');
+  if(!el) return;
+  const on = c.mode !== c.options[0];
+  el.hidden = !on;
+  el.textContent = !on ? '' : 'vs ' + (c.mode === 'custom' ? fmtRange(c.s, c.e) : F10_CMP_LABELS[c.mode].toLowerCase());
+}
+
+/* The committed choice resolved against the selected range, for ctx.compare. */
+function f10CmpResolve(dates){
+  const c = F10G._cmp;
+  if(c.mode === 'custom') return { mode: 'custom', s: c.s, e: c.e };
+  if(c.mode === 'prev') return { mode: 'prev', s: dates.ppS, e: dates.ppE };
+  if(c.mode === 'year') return { mode: 'year', s: dates.pyS, e: dates.pyE };
+  return { mode: 'auto', s: null, e: null };
 }
 
 function switchTab(tabId){
@@ -422,7 +559,9 @@ function getCtx(){
     if(!s || !e) throw new Error('Invalid date range');
     dates = computePeriods(s, e);
   }
-  return { tab: F10G.tab, dates, filters, granularity: F10G.granularity };
+  const ctx = { tab: F10G.tab, dates, filters, granularity: F10G.granularity };
+  if(F10G._cmp && dates) ctx.compare = f10CmpResolve(dates);
+  return ctx;
 }
 
 function setLoading(on){

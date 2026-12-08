@@ -1,0 +1,24 @@
+name: ci
+# Run the framework test suite (test/*.test.js with jsdom, plus the pacing outlook
+# checks in tools/) on every pull request and on pushes to main. Separate from
+# doc-sync.yml, which only checks that docs move with code.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run tests
+        run: npm test
