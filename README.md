@@ -1,5 +1,7 @@
 # f10-growth-dashboard-components
 
+> **Frozen as of 8 December 2026.** This repo is frozen at its last tag, v0.11.1. No new tags or releases will be cut. Existing apps that pin a released tag keep working through jsDelivr. New framework development happens in a private repo.
+
 Shared CSS and JavaScript for F10 Netlify **growth** dashboards. Loaded by each dashboard via jsDelivr CDN — no build step required.
 
 Where the [creative dashboard components](https://github.com/fourteen10-advertising/f10-creative-dashboard-components) bake a fixed report into the library (every creative dashboard is the same shape), growth dashboards differ a lot per client — different datasets, metrics, and channels. So this library is a **shell + toolkit**, not a finished report:
@@ -590,7 +592,7 @@ Each release is tagged (e.g. `v0.1.0`). Dashboards pin to a tag in their jsDeliv
 
 ## Release notes
 
-### v0.11.1 (unreleased)
+### v0.11.1
 
 Fixes the date-range picker so a person cannot pick the wrong year by accident.
 Found on a client dashboard with an 800-day default window: the calendar opened
