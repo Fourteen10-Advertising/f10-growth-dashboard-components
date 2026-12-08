@@ -1,0 +1,15 @@
+{
+  "name": "f10-growth-dashboard-components-tests",
+  "private": true,
+  "description": "Test tooling only. The framework files have no build step and no runtime dependencies.",
+  "scripts": {
+    "test": "node --test test/*.test.js && node tools/test-pacing-outlook.mjs",
+    "golden": "node tools/make-golden.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}

@@ -16,6 +16,8 @@ This keeps the look, feel, and plumbing identical across clients while leaving f
 | `f10-growth-shared.css` | All shared styles: F10 brand tokens, sidebar, header, controls bar, KPI cards, tables, chart cards, badges, info/warn boxes, loading overlay |
 | `f10-growth-core.js` | Toolkit: `runQuery()`/`parseBQ()`, formatters (`fmtAUD`, `fmtK`, `fmtPct`, `pct`, `chg`…), date/period maths (`computePeriods`, `gGroup`), `sqlStr()`/`sqlDate()`, and the `kpiCard()` / `buildTable()` (sortable) / `makeChart()` / `f10ComboChart()` / `f10ToggleChart()` builders |
 | `f10-growth-shell.js` | `renderGrowthDashboard(config)` — builds the chrome from a manifest and wires all orchestration. Load AFTER core |
+| `f10-analytics.js` | The `F10A` analytics facade (optional) |
+| `test/`, `package.json` | The test suite and its one dev dependency (jsdom). Not loaded by dashboards |
 
 ## How to use in a dashboard
 
@@ -95,6 +97,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `controls.dateRange` | no | Show the From/To date inputs (default `true`) |
 | `controls.defaultDays` | no | Days of look-back for the default start date (default `13`) |
 | `controls.defaultGranularity` | no | Initial granularity for `gGroup()` (`day`/`week`/`month`, default `week`) |
+| `controls.compare` | no | Adds a "Compare to" choice inside the date picker and passes it to every tab as `ctx.compare`. `true`, or `{ options: [...] }`. See [Compare calendar](#compare-calendar-controlscompare). Default off |
 | `filters` | no | Map of `{ id: { label, options, default?, allLabel?, required? } }`. `options` is an array of strings or `{ value, label }`, or an async function returning one. Rendered as a dropdown, shown only on tabs that list the id |
 | `tabs[]` | yes | One entry per nav item (see below) |
 | `initialTab` | no | Tab id to open first (default first tab) |
@@ -111,6 +114,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `warn` | no | HTML for a warning box above the body |
 | `filters` | no | Array of filter ids to show on this tab |
 | `granularity` | no | `true` to show the Daily/Weekly/Monthly selector on this tab |
+| `dateRange` | no | `false` hides the date control while this tab is active and passes it `ctx.dates` as `null` (and no `ctx.compare`), the same as `controls.dateRange: false` but for one tab. For tabs whose data ignores the selected range (for example a fixed month-to-date view). The selected range is kept and comes back on the other tabs. Use this instead of hiding `#ctrl-dates` from page code; that id and the sidebar stay internal |
 | `body` | yes | HTML for the section's inner content (the element ids your `load` writes into) |
 | `load` | yes | `async (ctx) => {…}` — runs the SQL and renders. Throwing surfaces a tidy error in the tab; the shell handles the loading overlay |
 
@@ -119,13 +123,56 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 ```js
 {
   tab,          // active tab id
-  dates,        // computePeriods(start, end): { s, e, days, pyS, pyE, ppS, ppE } (null if dateRange is off)
+  dates,        // computePeriods(start, end): { s, e, days, pyS, pyE, ppS, ppE } (null if dateRange is off, for the dashboard or this tab)
   filters,      // { filterId: selectedValue } ('' means All)
   granularity,  // 'day' | 'week' | 'month'
+  compare,      // only when controls.compare is set: { mode, s, e } (see below)
 }
 ```
 
 Use `gGroup(field, ctx.granularity)` for trend grouping and `computePeriods` (already applied to `ctx.dates`) for YoY/PoP comparisons.
+
+### Compare calendar (`controls.compare`)
+
+Lets the viewer choose what the selected range is compared against, from inside
+the date picker, without the dashboard touching the picker's markup. The choice
+is staged with the date range and committed by the same **Apply** button, and
+every `load(ctx)` receives it as `ctx.compare`:
+
+| `ctx.compare.mode` | Button | `s` / `e` |
+|---|---|---|
+| `prev` | Previous period | `ctx.dates.ppS` / `ctx.dates.ppE` |
+| `year` | Previous year | `ctx.dates.pyS` / `ctx.dates.pyE` |
+| `custom` | Custom dates | the range picked on the one-month calendar that opens under the buttons |
+| `auto` | Tab default | `null` / `null`: no override, each tab uses its own default from `ctx.dates` |
+
+```js
+controls: { compare: true }                                  // Previous period, Previous year, Custom dates
+controls: { compare: { options: ['auto', 'custom'] } }       // tabs keep their own YoY / PoP window unless the viewer picks custom dates
+```
+
+`options` picks which buttons show and in what order. The starting choice is the
+first option that is not `custom`, because custom has no dates until the viewer
+picks them: `['custom', 'prev']` starts on `prev`. If `custom` is the only option,
+the dashboard starts as `auto` (`ctx.compare` is `{ mode: 'auto', s: null, e: null }`,
+so each tab uses its own window) until the viewer picks dates, and no button is
+highlighted. So `ctx.compare.s` and `e` are never null unless the mode is `auto`.
+When the committed choice differs from the starting one, a short
+note (for example "vs previous year", or the custom dates) shows under the date trigger.
+`prev` and `year` follow the date range when it changes; a custom window stays
+until the viewer changes it. Choosing Custom dates without picking a day keeps the
+previous choice. A tab uses it like this:
+
+```js
+load: async (ctx) => {
+  const d = ctx.dates, c = ctx.compare;
+  const [cs, ce] = c.mode === 'auto' ? [d.pyS, d.pyE] : [c.s, c.e];   // this tab's default is prior year
+  // ... WHERE date BETWEEN '${cs}' AND '${ce}' for the comparison side
+}
+```
+
+Without `controls.compare` (or with `controls.dateRange: false`) nothing is added
+and `ctx` has no `compare` key.
 
 ## Tables
 
@@ -228,9 +275,9 @@ path in `f10-dataform` (which publishes `{client}_reporting.pacing_targets`).
 ```js
 tabs: [
   f10PacingTab({
-    targetsTable: 'mcc-poc-477801.pharmx_reporting.pacing_targets',
+    targetsTable: 'mcc-poc-477801.acme_reporting.pacing_targets',
     actuals: {
-      table: 'mcc-poc-477801.pharmx_marts.blended_campaign_daily',
+      table: 'mcc-poc-477801.acme_marts.blended_campaign_daily',
       dateField: 'date_start',   // date column
       channelField: 'channel',   // channel column (values match platformMap)
       spend: 'spend',            // spend column
@@ -255,6 +302,9 @@ tabs: [
 | `spendOnly` | no | When `true`, hide the revenue KPI + ROAS cards, the revenue table columns, and the revenue chart — for lead-gen clients with no tracked revenue. Default `false`. |
 | `hideInfoBox` | no | When `true`, hide the explanatory info box (the prorate note + `revenueNote`). Default `false`. |
 | `outlook` | no | Adds a spend-by-month table and bar chart under the pacing table: actual spend for past months, this month's spend to date and budget, and the budget for upcoming months. `true` shows 2 months back and 2 ahead; `{ pastMonths, futureMonths }` sets the window. Budgets come from the same targets table, so upcoming months only show once their rows are in the targets sheet. It also adds a spend-by-week table: `pastWeeks` weeks of actual spend (default 2), this week and `futureWeeks` weeks ahead (default 2) projected at each row's average daily spend over the last `runRateDays` days of data (default 3). Set both week counts to 0 to leave the weekly table out. Spend only. Default off. |
+| `platformLabels` | no | `{ channelValue: 'Display name' }`. Names the platform rows in the pacing, month and week tables, for a mart whose channel values are codes (`gads`, `meta`). Without it the platform view shows the raw channel value and the group view's platform totals use built-in names for common codes. |
+| `columns` | no | Extra status-table columns after the built-in ones: `[{ label, num, value(row) }]`. `value` gets the [pacing row](#pacing-row) and returns the cell HTML. `num: true` right-aligns and sorts numerically. |
+| `rowFilter` | no | `(row, ctx) => boolean`. Keeps or drops each actuals and targets row before anything is summed, so KPIs, tables and charts agree. `row` is `{ kind, platform, group }`: `kind` is `'actual'` or `'target'`; `platform` is the mart's channel value (a target's platform code goes through `platformMap` first); `group` is the group name when `byGroup` is on, else `null`. `ctx` is the tab's ctx, so the filter can follow a dashboard filter. If a page wraps the tab's `load`, the wrapper should pass ctx through (`load: ctx => tab.load(ctx)`); called without one, the filter gets `{ filters: {} }`. Use it instead of wrapping or replacing `runQuery`. |
 | `id` / `group` / `navLabel` / `title` / `sub` / `dot` | no | Chrome overrides; sensible defaults. |
 
 Targets are full-month figures; the tab prorates them
@@ -265,6 +315,42 @@ win. Pace bands: below 0.9 behind/under, 0.9 to 1.1 on-track, above 1.1 ahead/ov
 **Group breakdown (`byGroup`).** By default the tab shows one row per platform. Set `byGroup: true` with `actuals.groupField` pointing at a group column and give the targets sheet a `group_name` per row, and the table renders each group nested under its platform (Search / PMax under Google, Customer / Broker under Meta, …) with the platform total shown above its groups and a blended grand total. The targets platform code still maps through `platformMap`, so a platform that is in the targets but has no actuals rows (a channel not yet tracked in the warehouse) shows its groups at $0 actuals — use `revenueNote` to explain the gap. KPIs and the two cumulative charts remain blended.
 
 **Spend by month (`outlook`).** Set `outlook: true` to answer "what did we spend, where are we this month, and what is budgeted next" on one screen. Rows follow the same platform and group nesting as the pacing table. A platform with budget rows but no actuals yet (for example a channel launching next month) appears as long as its targets code is in `platformMap`. The weekly table answers "what have we spent each week and where is spend heading at the current rate". Weeks run Monday to Sunday. This week is the week holding the first day without data, so it shows its actual days plus the rest of the week at the run rate (the header says how many days are actual); a load that ends on a Sunday projects the whole new week. Future weeks are 7 days at the run rate. The run rate is each row's average daily spend over the last `runRateDays` days of data, so it moves with every refresh and picks up a budget change within a few days. Projections do not know about planned budget changes. The month and week logic is tested in `tools/test-pacing-outlook.mjs` (`node tools/test-pacing-outlook.mjs`).
+
+#### Pacing row
+
+The object a `columns[].value(row)` receives, one per status-table row:
+
+```js
+{
+  kind,      // 'platform' (a platform row, or a platform total in the group view) | 'group' | 'total' (the blended row)
+  platform,  // the mart's channel value; null on the total row
+  group,     // the group name on 'group' rows, else null
+  spend:   { actual, target, expected, pace },   // month to date, full-month target, target prorated to date, actual / expected (null when expected is 0)
+  revenue: { actual, target, expected, pace },
+}
+```
+
+Format cells with the shared helpers so they match the built-in columns:
+
+```js
+f10PacingTab({
+  // ...
+  columns: [
+    { label: 'Left to spend', num: true, value: r => fmtAUDFull(r.spend.target - r.spend.actual) },
+    { label: 'Pace', num: true, value: r => f10PaceFmt(r.spend.pace) + ' ' + f10PaceBadge(r.spend.pace, 'spend') },
+  ],
+  // Leave one platform's group out of every total, or follow a dashboard filter:
+  rowFilter: (row, ctx) => !(row.platform === 'meta' && row.group === 'Excluded'),
+})
+```
+
+To give the pacing tab a dashboard filter (for example a channel dropdown), add the
+filter id to the returned tab and read it in `rowFilter`:
+
+```js
+{ ...f10PacingTab({ /* ... */ rowFilter: (row, ctx) => !ctx.filters.channel || row.platform === ctx.filters.channel }),
+  filters: ['channel'] }
+```
 
 ## Ask tab (AI explorer)
 
@@ -279,7 +365,7 @@ and never sees a service account.
 
 ```js
 f10AskTab({
-  client: 'fastcover',                                  // tagged on analytics
+  client: 'acme',                                       // tagged on analytics
   requestFunction: '/.netlify/functions/ask-request',   // enables "Add to my dashboard"
   suggestions: ['spend by platform', 'spend trend by week', 'top meta campaigns'],
 })
@@ -292,6 +378,144 @@ rate limiter, log). Each client copies these like `bq.js` and drops in its own
 `semantic-model.json`. See `docs/semantic-model.md` and `docs/ask-tab.md` for the
 semantic model, the viz-spec contract, and the analytics funnel, and
 `ask-lib/README.md` for per-site setup and env.
+
+## Supported surface
+
+Client code may use the functions, globals, element ids and CSS classes below, and
+nothing else from the framework. They are covered by semver: a minor or patch release keeps
+them working; removing or changing one is a major release. Everything else (for
+example `F10G`, `loadActive`, `switchTab`, `getCtx`, `showError`, `f10PacingChart`,
+the `dr*` and `f10Cmp*` helpers, `#f10-dr-pop` and the rest of the date picker's
+markup, `#ctrl-dates` and the other `ctrl-*` wrappers, `#sidebar` and its links, `#{pacingId}-table` and the other ids inside a built-in tab) is internal
+and can change in any release. If a dashboard needs something that is not listed,
+add a general, documented option to the framework instead of reaching in.
+
+One row per name. In element ids, `{...}` stands for a value from your config.
+
+| Name | Kind | File | Use |
+|---|---|---|---|
+| `renderGrowthDashboard` | function | f10-growth-shell.js | Build the dashboard from the config manifest |
+| `runQuery` | function | f10-growth-core.js | Run SQL through the bq proxy, returns plain row objects |
+| `parseBQ` | function | f10-growth-core.js | Parse a raw BigQuery REST response into row objects |
+| `sqlStr` | function | f10-growth-core.js | Escape a value for a single-quoted SQL string |
+| `sqlDate` | function | f10-growth-core.js | Pass through a YYYY-MM-DD date, else `''` |
+| `n` | function | f10-growth-core.js | Parse a number, `0` when not numeric |
+| `fmt` | function | f10-growth-core.js | Format a number with en-AU grouping |
+| `fmtAUD` | function | f10-growth-core.js | Short dollars (`$1.2k`, `$3.4M`) |
+| `fmtAUDFull` | function | f10-growth-core.js | Full dollars (`$1,234`) |
+| `fmtPct` | function | f10-growth-core.js | Percentage text |
+| `fmtK` | function | f10-growth-core.js | Short count (`1.2k`) |
+| `pct` | function | f10-growth-core.js | `a / b * 100`, `null` when `b` is 0 |
+| `chg` | function | f10-growth-core.js | Change badge class and text |
+| `today` | function | f10-growth-core.js | Today as YYYY-MM-DD |
+| `daysAgo` | function | f10-growth-core.js | A date k days before today |
+| `addDays` | function | f10-growth-core.js | Shift a date by k days |
+| `subYear` | function | f10-growth-core.js | The same date a year earlier |
+| `diffDays` | function | f10-growth-core.js | Days between two dates |
+| `computePeriods` | function | f10-growth-core.js | Selected, prior-year and prior-period windows (`ctx.dates`) |
+| `fmtDay` | function | f10-growth-core.js | A date as `6 Jun` |
+| `fmtRange` | function | f10-growth-core.js | A range as `6 Jun` to `14 Jun` |
+| `startOfMonth` | function | f10-growth-core.js | First day of the date's month |
+| `endOfMonth` | function | f10-growth-core.js | Last day of the date's month |
+| `gGroup` | function | f10-growth-core.js | `DATE_TRUNC` SQL for a granularity |
+| `getCSS` | function | f10-growth-core.js | Read a CSS variable from `:root` |
+| `kpiCard` | function | f10-growth-core.js | KPI card HTML |
+| `buildTable` | function | f10-growth-core.js | Sortable table into a container |
+| `makeChart` | function | f10-growth-core.js | Chart.js chart on a canvas, replacing any earlier one |
+| `f10MoneyTick` | function | f10-growth-core.js | Dollar axis tick formatter |
+| `f10ComboChart` | function | f10-growth-core.js | Bars and lines on shared axes |
+| `f10ToggleChart` | function | f10-growth-core.js | Combo chart with metric toggle chips |
+| `f10PacingTab` | function | f10-growth-core.js | Budget pacing tab object |
+| `f10PaceStatus` | function | f10-growth-core.js | Pace band `{ cls, label }` for a pace ratio |
+| `f10PaceBadge` | function | f10-growth-core.js | Pace badge HTML |
+| `f10PaceFmt` | function | f10-growth-core.js | Pace ratio as a percentage |
+| `f10AskTab` | function | f10-growth-core.js | Ask tab object |
+| `F10A.track` | function | f10-analytics.js | Send an analytics event (no-op when analytics is not loaded) |
+| `BQ_FUNCTION` | global (set by the page) | f10-growth-core.js | Path of the bq proxy, default `/.netlify/functions/bq` |
+| `app` | element id (in the page) | f10-growth-shell.js | Where the dashboard renders |
+| `tab-{tabId}` | element id | f10-growth-shell.js | A tab's section panel |
+| `err-{tabId}` | element id | f10-growth-shell.js | A tab's error slot |
+| `f-{filterId}` | element id | f10-growth-shell.js | A filter's `<select>`: read or set its value, listen for `change` |
+| `refresh-btn` | element id | f10-growth-shell.js | Refresh button: `click()` reloads the active tab |
+| `f10-start` | element id | f10-growth-shell.js | Committed range start (YYYY-MM-DD), read only |
+| `f10-end` | element id | f10-growth-shell.js | Committed range end (YYYY-MM-DD), read only |
+
+### CSS classes for tab bodies
+
+Tab bodies and `load` output may use these classes from `f10-growth-shared.css`
+(the shared builders such as `kpiCard` and `buildTable` emit some of them). A page
+may use them; it should not restyle them. One row per class.
+
+| Name | Kind | File | Use |
+|---|---|---|---|
+| `kpi-grid` | css class | f10-growth-shared.css | Grid of KPI cards |
+| `kpi-card` | css class | f10-growth-shared.css | One KPI card (emitted by `kpiCard`) |
+| `highlight` | css class | f10-growth-shared.css | Accent KPI card, with `kpi-card` |
+| `kpi-label` | css class | f10-growth-shared.css | KPI label |
+| `kpi-value` | css class | f10-growth-shared.css | KPI value |
+| `kpi-sub` | css class | f10-growth-shared.css | KPI sub-line |
+| `kpi-change` | css class | f10-growth-shared.css | Change chip, in a card or a table cell |
+| `change-up` | css class | f10-growth-shared.css | Good change, with `kpi-change` |
+| `change-down` | css class | f10-growth-shared.css | Bad change, with `kpi-change` |
+| `change-na` | css class | f10-growth-shared.css | No comparison, with `kpi-change` |
+| `sub-label` | css class | f10-growth-shared.css | Small heading between blocks |
+| `table-card` | css class | f10-growth-shared.css | Card around a table |
+| `table-card-header` | css class | f10-growth-shared.css | Table card title |
+| `table-wrap` | css class | f10-growth-shared.css | Scrolling table container (pass its id to `buildTable`) |
+| `num` | css class | f10-growth-shared.css | Right-aligned tabular figures in a cell |
+| `name-cell` | css class | f10-growth-shared.css | Truncated name cell |
+| `no-data` | css class | f10-growth-shared.css | Empty-state text |
+| `charts-grid` | css class | f10-growth-shared.css | Grid of chart cards |
+| `chart-card` | css class | f10-growth-shared.css | Card around a chart |
+| `chart-card-title` | css class | f10-growth-shared.css | Chart card title |
+| `chart-wrap` | css class | f10-growth-shared.css | Sized chart container holding the `<canvas>` |
+| `metric-seg` | css class | f10-growth-shared.css | Toggle chip row for `f10ToggleChart` |
+| `metric-dot` | css class | f10-growth-shared.css | Colour dot in a toggle chip |
+| `seg` | css class | f10-growth-shared.css | Single-select segmented buttons |
+| `info-box` | css class | f10-growth-shared.css | Explanatory note |
+| `warn-box` | css class | f10-growth-shared.css | Warning note |
+| `badge` | css class | f10-growth-shared.css | Status badge |
+| `badge-green` | css class | f10-growth-shared.css | Badge colour |
+| `badge-red` | css class | f10-growth-shared.css | Badge colour |
+| `badge-blue` | css class | f10-growth-shared.css | Badge colour |
+| `badge-orange` | css class | f10-growth-shared.css | Badge colour |
+| `badge-grey` | css class | f10-growth-shared.css | Badge colour |
+| `badge-purple` | css class | f10-growth-shared.css | Badge colour |
+
+Internal classes, which can change in any release and which a page should neither
+use nor restyle: the sidebar and header (`sidebar-header`, `client-name`,
+`report-name`, `nav-link`, `nav-dot`, `nav-group-label`, `nav-group-items`,
+`nav-group-arrow`, `sidebar-footer`, `page-header`, `header-right`, `last-updated`,
+`refresh-btn`), the controls bar and date picker (`controls-bar`, `ctrl`,
+`daterange` and every `daterange-*`, every `dr-*`, every `f10-cmp*`), the section
+chrome (`section`, `section-header`, `section-title`, `section-sub`, `error-box`),
+the loading overlay (`spinner`, `loading-text`), table sorting (`sortable`,
+`sort-ind`), the Ask tab (every `ask-*`), and state classes (`active`, `hidden`,
+`show`, `open`).
+
+Ids your own tab bodies create are yours. The manifest fields, `ctx`, and the
+`f10PacingTab` and `f10AskTab` options are documented in their sections above.
+
+## Tests
+
+`npm test` runs the suite in `test/` (Node's built-in test runner with jsdom) and
+the pacing outlook checks in `tools/`. CI (`.github/workflows/ci.yml`) runs it on
+every pull request. The suite loads the real framework files into a page with a
+fixed clock and a fake bq proxy that answers from synthetic fixtures, then drives
+it the way a viewer would:
+
+| File | Covers |
+|---|---|
+| `test/shell.test.js` | chrome, tab switching, per-tab filters and granularity, refresh, errors |
+| `test/date-picker.test.js` | open, stage, Apply, Cancel, presets, `ctx.dates` |
+| `test/compare.test.js` | `controls.compare` and `ctx.compare`, including a test page that adds a compare calendar without reaching into the picker |
+| `test/pacing.test.js` | `f10PacingTab` with fixtures, `rowFilter` (runQuery stays untouched), `columns`, `platformLabels` |
+| `test/defaults.test.js` | a dashboard that uses none of the newer options renders, queries and passes ctx exactly as v0.10.0 did |
+
+`test/fixtures/golden-v0.10.0.json` is the v0.10.0 output for the scenarios in
+`test/helpers/scenarios.js`, made with `node tools/make-golden.js <dir>` from the
+v0.10.0 files. Regenerate it only when a release deliberately changes default
+output, and say so in the release notes.
 
 ## Theming / branding
 
@@ -326,7 +550,7 @@ Each release is tagged (e.g. `v0.1.0`). Dashboards pin to a tag in their jsDeliv
 Because dashboards pin to a tag, a dashboard pointing at `@vX.Y.Z` 404s its assets until that tag exists. For every release:
 
 1. **Merge the components PR** to `main`.
-2. **Create and publish the tag** on `main` at the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`, or GitHub → Releases). This must be done by someone with tag push access — it cannot be done from the Claude Code web sandbox, which is restricted to feature-branch pushes.
+2. **Create and publish the tag** on `main` at the merge commit (`git tag vX.Y.Z <sha> && git push origin vX.Y.Z`, or GitHub → Releases), and publish the GitHub Release for it in the same step. jsDelivr serves a tag as soon as it is pushed, so a tag is live the moment it exists. This must be done by someone with tag push access. It cannot be done from the Claude Code web sandbox, which is restricted to feature-branch pushes.
 3. **Verify the tag resolves** (`git ls-remote --tags origin | grep vX.Y.Z`).
 4. **Bump and merge the dashboard PRs** to the new tag; Netlify redeploys each site.
 5. **Smoke-test** each deployed dashboard.
@@ -335,7 +559,10 @@ Because dashboards pin to a tag, a dashboard pointing at `@vX.Y.Z` 404s its asse
 
 ## Dashboards using this library
 
-- `fourteen10-advertising/bridgit-dashboard` (pilot)
+Each client dashboard lives in its own private repo and pins this library to a
+tag. Client names and data never go in this repo; examples and test fixtures use
+made-up names and numbers.
+
 ## Doc-sync
 
 Documentation moves with code in this repo:

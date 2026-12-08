@@ -334,6 +334,10 @@ function f10ToggleChart(canvasId, togglesId, labels, series, opts = {}){
 //                                             // adds a spend-by-month table + chart (past actuals, this month,
 //                                             // future budgets) and a spend-by-week table (past weeks actual,
 //                                             // this week and future weeks projected at the recent run rate)
+//   platformLabels,                           // { channelValue: 'Display name' } for platform rows in every pacing table
+//   columns,                                  // [{ label, num, value(row) }] extra status-table columns (see README)
+//   rowFilter,                                // (row, ctx) => boolean: keep or drop each actuals/targets row before
+//                                             // any total is computed. row = { kind:'actual'|'target', platform, group }
 // }
 const F10_PACE_BEHIND = 0.9, F10_PACE_AHEAD = 1.1;
 
@@ -571,7 +575,16 @@ function f10PacingTab(cfg){
   const byGroup = !!cfg.byGroup && !!a.groupField;
   const groupField = a.groupField;
   const PRETTY = { gads: 'Google Ads', meta: 'Meta', linkedin: 'LinkedIn', bing: 'Bing', tiktok: 'TikTok', reddit: 'Reddit' };
-  const prettyPlat = ch => PRETTY[String(ch).toLowerCase()] || ch;
+  // platformLabels names platform rows in every table. Without it the platform view
+  // shows the raw channel value and the group view's platform totals use PRETTY.
+  const labels = cfg.platformLabels || {};
+  const plainPlat = ch => labels[ch] != null ? labels[ch] : ch;
+  const prettyPlat = ch => labels[ch] != null ? labels[ch] : (PRETTY[String(ch).toLowerCase()] || ch);
+  // columns: extra status-table columns, each { label, num, value(row) }.
+  const extraCols = (cfg.columns || []).filter(c => c && typeof c.value === 'function');
+  // rowFilter(row, ctx): drop actuals and targets rows before anything is summed, so
+  // KPIs, tables and charts all agree. Never replaces runQuery.
+  const rowFilter = typeof cfg.rowFilter === 'function' ? cfg.rowFilter : null;
   // spendOnly: hide the revenue KPI + ROAS cards, the revenue table columns, and the
   // revenue chart (for lead-gen clients with no tracked revenue).
   const spendOnly = !!cfg.spendOnly;
@@ -587,7 +600,7 @@ function f10PacingTab(cfg){
     runRateDays: Math.max(1, Math.floor(n(olCfg.runRateDays ?? 3))),
   } : null;
 
-  async function load(){
+  async function load(ctx){
     const host = document.getElementById(id + '-body');
     if(!host) return;
 
@@ -640,13 +653,27 @@ function f10PacingTab(cfg){
         AND ${dateField} <= (SELECT d FROM latest)
       GROUP BY channel, grp, date` : null;
 
-    const [targets, actuals, monthly, dailyAll] = await Promise.all([
+    let [targets, actuals, monthly, dailyAll] = await Promise.all([
       runQuery(targetsSQL), runQuery(actualsSQL), monthlySQL ? runQuery(monthlySQL) : Promise.resolve([]),
       weeklySQL ? runQuery(weeklySQL) : Promise.resolve([]),
     ]);
     if(!actuals.length){ host.innerHTML = '<div class="info-box">No performance data available.</div>'; return; }
 
     const latest = actuals[0].latest_date;
+    if(rowFilter){
+      // A wrapper that calls load() without ctx still gives the filter { filters: {} }.
+      const fctx = Object.assign({}, ctx || {});
+      if(!fctx.filters) fctx.filters = {};
+      const grpOf = g => byGroup ? (g == null ? '' : g) : null;
+      const keepActual = r => !!rowFilter({ kind: 'actual', platform: r.channel, group: grpOf(r.grp) }, fctx);
+      actuals = actuals.filter(keepActual);
+      monthly = monthly.filter(keepActual);
+      dailyAll = dailyAll.filter(keepActual);
+      targets = targets.filter(t => {
+        const code = String(t.platform).toLowerCase();
+        return !!rowFilter({ kind: 'target', platform: platformMap[code] != null ? platformMap[code] : t.platform, group: grpOf(t.group_name) }, fctx);
+      });
+    }
     const currentMonth = startOfMonth(latest);
     const dim = new Date(Date.UTC(+latest.slice(0, 4), +latest.slice(5, 7), 0)).getUTCDate();
     const elapsed = +latest.slice(8, 10);
@@ -705,6 +732,7 @@ function f10PacingTab(cfg){
           const t = tgt[key], m = mtd[key] || zero;
           if(!t && !(m.spend || m.revenue)) return;
           const r = paceRow(grp || '(none)', m, t || zero);
+          r.platform = ch;
           platGroupRows.push(r); leafRows.push(r);
           groupDisplay.push({ row: r, kind: 'group' });
         });
@@ -754,17 +782,27 @@ function f10PacingTab(cfg){
       ...(spendOnly ? [] : [
         { label: 'MTD Revenue', num: true }, { label: 'Rev Target', num: true }, { label: 'Rev Pace', num: true }, { label: 'Revenue' },
       ]),
+      ...extraCols.map(c => ({ label: c.label, num: !!c.num })),
     ];
     const labelCell = (r, kind) => {
-      if(!byGroup) return r.channel;                                        // unchanged default view
+      if(!byGroup) return kind === 'blended' ? r.channel : plainPlat(r.channel); // unchanged default view
       if(kind === 'group') return `<span style="padding-left:16px">${r.channel}</span>`;
       return `<strong>${prettyPlat(r.channel)}</strong>`;                   // platform subtotal
     };
+    // The documented row a `columns[].value(row)` receives.
+    const publicRow = (r, kind) => ({
+      kind: kind === 'blended' ? 'total' : (byGroup && kind === 'group' ? 'group' : 'platform'),
+      platform: kind === 'blended' ? null : (byGroup && kind === 'group' ? r.platform : r.channel),
+      group: byGroup && kind === 'group' ? r.channel : null,
+      spend: { actual: r.a_spend, target: r.t_spend, expected: r.e_spend, pace: r.p_spend },
+      revenue: { actual: r.a_rev, target: r.t_rev, expected: r.e_rev, pace: r.p_rev },
+    });
     const mkRow = (r, kind) => [
       labelCell(r, kind), fmtAUDFull(r.a_spend), fmtAUDFull(r.t_spend), fmtAUDFull(r.e_spend), f10PaceFmt(r.p_spend), f10PaceBadge(r.p_spend, 'spend'),
       ...(spendOnly ? [] : [
         fmtAUDFull(r.a_rev), fmtAUDFull(r.t_rev), f10PaceFmt(r.p_rev), f10PaceBadge(r.p_rev, 'revenue'),
       ]),
+      ...extraCols.map(c => c.value(publicRow(r, kind))),
     ];
     const tableRows = [
       ...displayRows.map(d => mkRow(d.row, d.kind)),
@@ -787,7 +825,7 @@ function f10PacingTab(cfg){
         if(m.kind === 'current') return [fmtAUDFull(v.actual), fmtAUDFull(v.budget)];
         return [fmtAUDFull(v.budget)];
       });
-      const olLabel = r => !byGroup ? r.label
+      const olLabel = r => !byGroup ? plainPlat(r.label)
         : (r.kind === 'group' ? `<span style="padding-left:16px">${r.label}</span>` : `<strong>${prettyPlat(r.label)}</strong>`);
       buildTable(id + '-outlook-table', olHeaders, [
         ...ol.rows.map(r => [olLabel(r), ...olCells(r.cells)]),
