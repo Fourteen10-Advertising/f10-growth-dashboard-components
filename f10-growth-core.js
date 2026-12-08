@@ -78,10 +78,13 @@ function computePeriods(s, e){
   return { s, e, days, pyS, pyE, ppS, ppE };
 }
 
-/* Format a single YYYY-MM-DD as "6 Jun", and a range as "6 Jun – 14 Jun".
-   Used by the date-range trigger label, selection summary and presets. */
-function fmtDay(d){ const dt = new Date(d + 'T00:00:00'); return dt.getDate() + ' ' + dt.toLocaleString('en-AU', { month: 'short' }); }
-function fmtRange(s, e){ return fmtDay(s) + ' – ' + fmtDay(e); }
+/* Format a single YYYY-MM-DD as "6 Jun 2026" (pass { year: false } for "6 Jun"),
+   and a range as "6 Jun – 14 Jun 2026", or "28 Dec 2025 – 4 Jan 2026" when the
+   two ends fall in different years. Used by the date-range trigger label and
+   selection summary. The year is always shown so that a plausible "1 Aug – 31 Aug"
+   cannot be picked in the wrong year without any sign on screen. */
+function fmtDay(d, opts){ const dt = new Date(d + 'T00:00:00'); const s = dt.getDate() + ' ' + dt.toLocaleString('en-AU', { month: 'short' }); return (opts && opts.year === false) ? s : s + ' ' + dt.getFullYear(); }
+function fmtRange(s, e){ const sameYear = s.slice(0, 4) === e.slice(0, 4); return fmtDay(s, { year: !sameYear }) + ' – ' + fmtDay(e); }
 
 /* First and last day of the calendar month containing d (YYYY-MM-DD). Used by
    the date-range presets (This month / Last month). */

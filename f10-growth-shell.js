@@ -239,7 +239,12 @@ function drOpen(){
   /* Reset the staged selection to the committed range each open, so the first
      day click always starts a fresh range rather than completing a stale one. */
   dr.selStart = dr.start; dr.selEnd = dr.end; dr.pending = false; dr.hover = null;
-  const a = new Date((dr.start || today()) + 'T00:00:00');
+  /* Open on the month the committed range ends in, not the month it starts in.
+     A long default window (for example 800 days) then opens near the current
+     date instead of years back at its start, and a recent range stays visible.
+     If the committed range is itself in the past, it opens on that range's end,
+     and the label shows its year. */
+  const a = new Date((dr.end || today()) + 'T00:00:00');
   dr.viewY = a.getFullYear(); dr.viewM = a.getMonth();
   document.getElementById('f10-dr-pop').hidden = false;
   document.getElementById('f10-dr-trigger').setAttribute('aria-expanded', 'true');
@@ -494,12 +499,13 @@ function f10CmpRenderSel(){
   else el.textContent = f10CmpRange(st.selStart, st.selEnd, ref);
 }
 
-/* fmtDay / fmtRange have no year, so a compare window in another year than the
-   main range (ref, YYYY-MM-DD) shows its year on each date: "1 Dec 2025". */
-function f10CmpDay(d, ref){ return fmtDay(d) + (d.slice(0, 4) !== String(ref).slice(0, 4) ? ' ' + d.slice(0, 4) : ''); }
+/* A compare window shows no year while it is in the same year as the main range
+   (ref, YYYY-MM-DD) and a year on each date when it is not: "1 Dec 2025". This is
+   unchanged from v0.11.0, so it formats the days without fmtDay's year. */
+function f10CmpDay(d, ref){ return fmtDay(d, { year: false }) + (d.slice(0, 4) !== String(ref).slice(0, 4) ? ' ' + d.slice(0, 4) : ''); }
 function f10CmpRange(s, e, ref){
   const y = String(ref).slice(0, 4);
-  return (s.slice(0, 4) === y && e.slice(0, 4) === y) ? fmtRange(s, e) : fmtDay(s) + ' ' + s.slice(0, 4) + ' – ' + fmtDay(e) + ' ' + e.slice(0, 4);
+  return (s.slice(0, 4) === y && e.slice(0, 4) === y) ? fmtDay(s, { year: false }) + ' – ' + fmtDay(e, { year: false }) : fmtDay(s, { year: false }) + ' ' + s.slice(0, 4) + ' – ' + fmtDay(e, { year: false }) + ' ' + e.slice(0, 4);
 }
 
 /* Called by drApply. A custom choice with no dates picked keeps the previous choice. */

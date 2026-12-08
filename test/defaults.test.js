@@ -2,7 +2,9 @@
  * Backward compatibility: a dashboard that uses none of the options added after
  * v0.10.0 must render exactly what v0.10.0 rendered, send the same SQL, and pass
  * its tabs the same ctx. The golden file was produced by tools/make-golden.js
- * from the v0.10.0 files (see test/helpers/scenarios.js).
+ * (see test/helpers/scenarios.js). It was made from the v0.10.0 files and
+ * regenerated once for v0.11.1, whose only change to default output is the year
+ * on the date-range label and selection summary ("5 Nov – 18 Nov 2026").
  *
  * Run: node --test test/defaults.test.js
  */
@@ -15,7 +17,7 @@ const { runAll } = require('./helpers/scenarios');
 
 const golden = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'golden-v0.10.0.json'), 'utf8'));
 
-test('default output is byte-identical to v0.10.0', async (t) => {
+test('default output is byte-identical to v0.10.0 apart from the year on the date label', async (t) => {
   const now = await runAll();
   assert.deepStrictEqual(Object.keys(now).sort(), Object.keys(golden).sort(), 'same scenarios');
   for (const key of Object.keys(golden)) {
