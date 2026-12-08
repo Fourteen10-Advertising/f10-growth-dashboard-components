@@ -606,8 +606,8 @@ return an empty dashboard.
   `fmtDay` for the old text.
 - The calendar opens on the later of the range's start month and the month before
   its end month, so the end month is the right-hand panel when the range spans
-  months. A range within the last two months is shown in full, with no future
-  month. A long default window opens on the last two months of the range, near
+  months. A range that spans two months is shown in full; a range within one month
+  opens on that month and the next. A long default window opens on the last two months of the range, near
   the current date, instead of years back at its start. A range picked in the
   past opens at the end of that range.
 - The compare calendar label is unchanged.
