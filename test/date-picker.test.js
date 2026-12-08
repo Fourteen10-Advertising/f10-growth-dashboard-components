@@ -110,11 +110,28 @@ test('a long default window opens near today, not at the window start, and the l
   assert.strictEqual(doc.getElementById('f10-end').value, '2026-11-18');
   assert.match(doc.getElementById('f10-dr-label').textContent, /^9 \w+ 2024 – 18 Nov 2026$/);
   page.click('#f10-dr-trigger');
-  assert.deepStrictEqual([...doc.querySelectorAll('.dr-month-title')].map((e) => e.textContent), ['November 2026', 'December 2026']);
+  assert.deepStrictEqual([...doc.querySelectorAll('.dr-month-title')].map((e) => e.textContent), ['October 2026', 'November 2026']);
   assert.match(doc.getElementById('f10-dr-sel').textContent, /^9 \w+ 2024 – 18 Nov 2026$/);
 });
 
-test('a committed range in an earlier month reopens on the month it ends in, with the year in the label', async () => {
+test('a range that crosses a month boundary opens with its start day visible and no future month', async () => {
+  const seen = [];
+  const page = boot({ now: '2026-11-05T10:00:00Z' });
+  page.window.__cfg = shellConfig(seen);
+  page.window.__cfg.controls.defaultDays = 13;
+  page.run('renderGrowthDashboard(window.__cfg);');
+  await page.settle();
+  const doc = page.document;
+  assert.strictEqual(doc.getElementById('f10-start').value, '2026-10-23');
+  assert.strictEqual(doc.getElementById('f10-end').value, '2026-11-05');
+  page.click('#f10-dr-trigger');
+  assert.strictEqual(doc.getElementById('f10-dr-pop').hidden, false);
+  assert.deepStrictEqual([...doc.querySelectorAll('.dr-month-title')].map((e) => e.textContent), ['October 2026', 'November 2026']);
+  assert.match(doc.querySelector(day('2026-10-23')).className, /is-start/);
+  assert.match(doc.querySelector(day('2026-11-05')).className, /is-end/);
+});
+
+test('a committed range in an earlier month reopens at the end of the range, with the year in the label', async () => {
   const { page, doc, label } = await render();
   page.click('#f10-dr-trigger');
   for (let i = 0; i < 3; i++) page.click('#f10-dr-pop .dr-nav[data-nav="-1"]');
@@ -124,6 +141,6 @@ test('a committed range in an earlier month reopens on the month it ends in, wit
   await page.settle();
   assert.match(label(), /^25 Aug – 21 \w+ 2026$/);
   page.click('#f10-dr-trigger');
-  page.click('#f10-dr-trigger');
-  assert.deepStrictEqual([...doc.querySelectorAll('.dr-month-title')].map((e) => e.textContent), ['September 2026', 'October 2026']);
+  assert.strictEqual(doc.getElementById('f10-dr-pop').hidden, false);
+  assert.deepStrictEqual([...doc.querySelectorAll('.dr-month-title')].map((e) => e.textContent), ['August 2026', 'September 2026']);
 });

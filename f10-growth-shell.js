@@ -239,13 +239,15 @@ function drOpen(){
   /* Reset the staged selection to the committed range each open, so the first
      day click always starts a fresh range rather than completing a stale one. */
   dr.selStart = dr.start; dr.selEnd = dr.end; dr.pending = false; dr.hover = null;
-  /* Open on the month the committed range ends in, not the month it starts in.
-     A long default window (for example 800 days) then opens near the current
-     date instead of years back at its start, and a recent range stays visible.
-     If the committed range is itself in the past, it opens on that range's end,
-     and the label shows its year. */
-  const a = new Date((dr.end || today()) + 'T00:00:00');
-  dr.viewY = a.getFullYear(); dr.viewM = a.getMonth();
+  /* Open on the later of the range's start month and the month before its end
+     month, so the end month is the right-hand panel when the range spans
+     months. A long default window (for example 800 days) then opens on the
+     last two months of the range instead of years back at its start. A range
+     within one or two months shows all of it. If the committed range is itself
+     in the past, it opens at that range's end, and the label shows its year. */
+  const s = new Date((dr.start || dr.end || today()) + 'T00:00:00'), e = new Date((dr.end || today()) + 'T00:00:00');
+  const m = Math.max(s.getFullYear() * 12 + s.getMonth(), e.getFullYear() * 12 + e.getMonth() - 1);
+  dr.viewY = Math.floor(m / 12); dr.viewM = m % 12;
   document.getElementById('f10-dr-pop').hidden = false;
   document.getElementById('f10-dr-trigger').setAttribute('aria-expanded', 'true');
   if (window.F10A) F10A.track('date_picker_opened', {});

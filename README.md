@@ -453,8 +453,8 @@ One row per name. In element ids, `{...}` stands for a value from your config.
 | `subYear` | function | f10-growth-core.js | The same date a year earlier |
 | `diffDays` | function | f10-growth-core.js | Days between two dates |
 | `computePeriods` | function | f10-growth-core.js | Selected, prior-year and prior-period windows (`ctx.dates`) |
-| `fmtDay` | function | f10-growth-core.js | A date as `6 Jun 2026`; `fmtDay(d, { year: false })` gives `6 Jun` |
-| `fmtRange` | function | f10-growth-core.js | A range as `6 Jun` to `14 Jun 2026`; the year is on both ends when they differ |
+| `fmtDay` | function | f10-growth-core.js | A date as `5 Nov 2026`; `fmtDay(d, { year: false })` gives `5 Nov` |
+| `fmtRange` | function | f10-growth-core.js | A range as `5 Nov – 18 Nov 2026`; the year is on both ends when they differ |
 | `startOfMonth` | function | f10-growth-core.js | First day of the date's month |
 | `endOfMonth` | function | f10-growth-core.js | Last day of the date's month |
 | `gGroup` | function | f10-growth-core.js | `DATE_TRUNC` SQL for a granularity |
@@ -601,10 +601,15 @@ return an empty dashboard.
 - The date label and the selection summary now show the year, for example
   `5 Nov to 18 Nov 2026`, or `28 Dec 2025 to 4 Jan 2026` when the range crosses
   a year. **Dashboard owners: the label text changes on every dashboard.** If a
-  page or test reads the label text, expect the year at the end.
-- The calendar now opens on the month the committed range ends in, not the month
-  it starts in. A long default window opens near the current date, and a recent
-  range stays in view. A range that was picked in the past opens on that range.
+  page or test reads the label text, expect the year at the end. Tabs that call
+  `fmtDay` or `fmtRange` directly get the year too; pass `{ year: false }` to
+  `fmtDay` for the old text.
+- The calendar opens on the later of the range's start month and the month before
+  its end month, so the end month is the right-hand panel when the range spans
+  months. A range within the last two months is shown in full, with no future
+  month. A long default window opens on the last two months of the range, near
+  the current date, instead of years back at its start. A range picked in the
+  past opens at the end of that range.
 - The compare calendar label is unchanged.
 - `test/fixtures/golden-v0.10.0.json` was regenerated for this change; the date
   label is the only difference in it.
