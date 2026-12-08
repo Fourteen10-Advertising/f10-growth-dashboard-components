@@ -23,7 +23,8 @@ function renderGrowthDashboard(config){
   F10G.granularity = controls.defaultGranularity || 'week';
   F10G._filterDefs = config.filters || {};
   const cmpOpts = f10CmpOptions(controls);
-  F10G._cmp = cmpOpts ? { options: cmpOpts, mode: cmpOpts[0], s: null, e: null, stage: null } : null;
+  const cmpStart = cmpOpts ? (cmpOpts.find(o => o !== 'custom') || 'auto') : null;
+  F10G._cmp = cmpOpts ? { options: cmpOpts, start: cmpStart, mode: cmpStart, s: null, e: null, stage: null } : null;
 
   /* ── Sidebar nav, grouped ── */
   const groups = [];
@@ -68,7 +69,7 @@ function renderGrowthDashboard(config){
             </div>
           </div>
         </div>
-      </div>${cmpOpts ? '<span class="dr-compare-ind" id="f10-cmp-ind" hidden></span>' : ''}
+      </div>${cmpOpts ? '<span class="f10-cmp-ind" id="f10-cmp-ind" hidden></span>' : ''}
     </div>`;
   const filterHTML = Object.entries(F10G._filterDefs).map(([id, def]) =>
     `<div class="ctrl hidden" id="ctrl-f-${id}"><label>${def.label || id}</label>
@@ -403,8 +404,9 @@ function drMonthHTML(year, month, st = F10G._dr){
      year:   the same period last year (ctx.dates.pyS / pyE)
      custom: a range picked on a one-month calendar
    The choice is staged with the date range and committed by the same Apply, then
-   reaches every load(ctx) as ctx.compare = { mode, s, e }. The first listed
-   option is the starting choice. */
+   reaches every load(ctx) as ctx.compare = { mode, s, e }. The starting choice is
+   the first listed option that is not 'custom' (custom has no dates until the
+   viewer picks them); with custom as the only option it starts as 'auto'. */
 const F10_CMP_LABELS = { auto: 'Tab default', prev: 'Previous period', year: 'Previous year', custom: 'Custom dates' };
 
 function f10CmpOptions(controls){
@@ -418,16 +420,16 @@ function f10CmpOptions(controls){
 function f10CmpHTML(opts){
   const btns = opts.map(o => `<button type="button" data-cmp="${o}">${F10_CMP_LABELS[o]}</button>`).join('');
   const cal = opts.includes('custom') ? `
-              <div class="dr-compare-cal" id="f10-cmp-cal" hidden>
-                <div class="dr-compare-nav">
-                  <button type="button" class="dr-cmp-nav" data-nav="-1" aria-label="Previous month">‹</button>
-                  <button type="button" class="dr-cmp-nav" data-nav="1" aria-label="Next month">›</button>
+              <div class="f10-cmp-cal" id="f10-cmp-cal" hidden>
+                <div class="f10-cmp-nav">
+                  <button type="button" class="f10-cmp-nav-btn" data-nav="-1" aria-label="Previous month">‹</button>
+                  <button type="button" class="f10-cmp-nav-btn" data-nav="1" aria-label="Next month">›</button>
                 </div>
                 <div id="f10-cmp-month"></div>
               </div>` : '';
   return `
-            <div class="dr-compare" id="f10-cmp">
-              <div class="dr-compare-row"><span class="dr-compare-label">Compare to</span><div class="seg" id="f10-cmp-modes">${btns}</div><span class="dr-sel" id="f10-cmp-sel"></span></div>${cal}
+            <div class="f10-cmp" id="f10-cmp">
+              <div class="f10-cmp-row"><span class="f10-cmp-label">Compare to</span><div class="seg" id="f10-cmp-modes">${btns}</div><span class="dr-sel" id="f10-cmp-sel"></span></div>${cal}
             </div>`;
 }
 
@@ -438,7 +440,7 @@ function f10CmpWire(){
   }));
   const month = document.getElementById('f10-cmp-month');
   if(!month) return;
-  document.querySelectorAll('#f10-cmp-cal .dr-cmp-nav').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('#f10-cmp-cal .f10-cmp-nav-btn').forEach(b => b.addEventListener('click', () => {
     const st = F10G._cmp.stage;
     let m = st.viewM + parseInt(b.dataset.nav, 10), y = st.viewY;
     while(m < 0){ m += 12; y--; }
@@ -506,7 +508,7 @@ function f10CmpCommit(){
 function f10CmpRenderIndicator(){
   const c = F10G._cmp, el = document.getElementById('f10-cmp-ind');
   if(!el) return;
-  const on = c.mode !== c.options[0];
+  const on = c.mode !== c.start;
   el.hidden = !on;
   el.textContent = !on ? '' : 'vs ' + (c.mode === 'custom' ? fmtRange(c.s, c.e) : F10_CMP_LABELS[c.mode].toLowerCase());
 }

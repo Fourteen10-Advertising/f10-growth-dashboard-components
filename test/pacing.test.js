@@ -106,6 +106,20 @@ test('rowFilter can follow a dashboard filter through ctx', async () => {
   assert.strictEqual(t.rows.at(-1)[1], '$1,700');
 });
 
+test('rowFilter still works when a page wrapper calls load() without ctx', async () => {
+  const page = await openPacing(`
+    window.SEEN_CTX = [];
+    const inner = f10PacingTab(${GROUP_TAB}
+      rowFilter: (row, ctx) => { window.SEEN_CTX.push(ctx); return !ctx.filters.channel || row.platform === ctx.filters.channel; },
+    });
+    renderGrowthDashboard({ clientName: 'Client A', tabs: [Object.assign({}, inner, { load: () => inner.load() })] });`);
+  const t = table(page);
+  assert.deepStrictEqual(col(t, 0), ['Google Ads', 'PMax', 'Search', 'Meta', 'Broker', 'Customer', 'Blended']);
+  assert.strictEqual(page.document.querySelector('#err-pacing').innerHTML, '', 'no error shown');
+  assert.ok(page.window.SEEN_CTX.length > 0);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(page.window.SEEN_CTX[0])), { filters: {} });
+});
+
 test('columns add status-table columns computed from a documented row', async () => {
   const page = await openPacing(`renderGrowthDashboard({ clientName: 'Client A', tabs: [f10PacingTab(${GROUP_TAB}
     columns: [

@@ -16,7 +16,7 @@ const { boot } = require('./helpers/harness');
 
 const PAGE_FILE = path.join(__dirname, 'fixtures', 'compare-page.js');
 const PAGE = fs.readFileSync(PAGE_FILE, 'utf8');
-const PICKER_INTERNAL = /f10-dr-|f10-cmp|f10-daterange|dr-compare|daterange/;
+const PICKER_INTERNAL = /f10-dr-|f10-cmp|f10-daterange|daterange/;
 
 /* Boot the framework, then run the test page. Every DOM lookup the PAGE's own code
    makes (not the framework's) is recorded, so the test can prove the page never
@@ -131,8 +131,8 @@ test('the compare calendar navigates on its own and clicks inside it keep the pi
   cmpBtn(doc, 'custom').click();
   const mainTitles = () => [...doc.querySelectorAll('#f10-dr-months .dr-month-title')].map((e) => e.textContent);
   const before = mainTitles();
-  page.click('#f10-cmp-cal .dr-cmp-nav[data-nav="-1"]');
-  page.click('#f10-cmp-cal .dr-cmp-nav[data-nav="-1"]');
+  page.click('#f10-cmp-cal .f10-cmp-nav-btn[data-nav="-1"]');
+  page.click('#f10-cmp-cal .f10-cmp-nav-btn[data-nav="-1"]');
   assert.strictEqual(doc.querySelector('#f10-cmp-month .dr-month-title').textContent, 'August 2026');
   assert.deepStrictEqual(mainTitles(), before);
   page.click('#f10-cmp-month .dr-day[data-d="2026-08-03"]');
@@ -157,6 +157,51 @@ test('options choose and order the choices; auto leaves the window to each tab',
   page.click('#f10-dr-apply');
   await page.settle();
   assert.deepStrictEqual(plain(seen.at(-1)), { mode: 'custom', s: '2026-10-20', e: '2026-10-20' }, 'one click is a one-day range, like the main picker');
+});
+
+test('custom is never the starting choice: first non-custom option, else auto', async () => {
+  const start = async (options) => {
+    const page = boot();
+    const seen = [];
+    page.window.__seen = seen;
+    page.window.__options = options;
+    page.run(`renderGrowthDashboard({ clientName: 'C', controls: { compare: { options: window.__options } },
+      tabs: [{ id: 't', body: '', load: async (ctx) => { window.__seen.push(ctx.compare); } }] });`);
+    await page.settle();
+    page.click('#f10-dr-trigger');
+    const doc = page.document;
+    return {
+      first: plain(seen[0]),
+      buttons: [...doc.querySelectorAll('#f10-cmp-modes button')].map((b) => b.dataset.cmp),
+      active: [...doc.querySelectorAll('#f10-cmp-modes button.active')].map((b) => b.dataset.cmp),
+      indicatorHidden: doc.getElementById('f10-cmp-ind').hidden,
+    };
+  };
+  let r = await start(['custom', 'prev']);
+  assert.deepStrictEqual(r.first, { mode: 'prev', s: '2026-10-22', e: '2026-11-04' });
+  assert.deepStrictEqual(r.buttons, ['custom', 'prev'], 'button order still follows options');
+  assert.deepStrictEqual(r.active, ['prev']);
+  assert.strictEqual(r.indicatorHidden, true);
+  r = await start(['custom', 'year', 'prev']);
+  assert.strictEqual(r.first.mode, 'year');
+  r = await start(['custom']);
+  assert.deepStrictEqual(r.first, { mode: 'auto', s: null, e: null }, 'custom only: tabs keep their own window until dates are picked');
+  assert.deepStrictEqual(r.active, []);
+  assert.strictEqual(r.indicatorHidden, true);
+});
+
+test('every class the compare control adds is f10-cmp prefixed, so a page\'s own compare CSS cannot restyle it', async () => {
+  const { page, doc } = await openPage();
+  page.click('#f10-dr-trigger');
+  cmpBtn(doc, 'custom').click();
+  const nodes = [doc.getElementById('f10-cmp'), ...doc.querySelectorAll('#f10-cmp *'), doc.getElementById('f10-cmp-ind')];
+  const classes = new Set(nodes.flatMap((el) => [...el.classList]));
+  // Classes shared with the main picker existed before compare and are not new.
+  const shared = new Set(['seg', 'active', 'dr-sel', 'dr-month', 'dr-month-title', 'dr-grid', 'dr-dow', 'dr-day', 'empty', 'is-start', 'is-end', 'in-range', 'is-today']);
+  const added = [...classes].filter((c) => !shared.has(c));
+  assert.ok(added.length >= 5);
+  added.forEach((c) => assert.match(c, /^f10-cmp/, c));
+  assert.strictEqual(doc.querySelectorAll('[class*="dr-compare"], [class*="cmpcal"], .cmp-indicator').length, 0);
 });
 
 test('options without custom render no calendar; no valid options or no date range means no compare', async () => {

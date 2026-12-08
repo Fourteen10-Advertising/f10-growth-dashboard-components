@@ -104,16 +104,16 @@ html, body { height: 100%; font-family: 'Archivo', system-ui, sans-serif; backgr
 .dr-apply { background: var(--young-blood); color: var(--stabilo); border-color: var(--young-blood); }
 .dr-apply:disabled { opacity: 0.45; cursor: default; }
 /* Compare-to row (controls.compare): choice buttons, then an optional one-month calendar */
-.dr-compare { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--paper); }
-.dr-compare-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.dr-compare-label { font-size: 9px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); }
-.dr-compare-cal { position: relative; margin-top: 10px; width: 222px; }
-.dr-compare-cal[hidden] { display: none; }
-.dr-compare-nav { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; pointer-events: none; }
-.dr-cmp-nav { pointer-events: auto; font-family: inherit; font-size: 15px; line-height: 1; width: 24px; height: 24px; border: 1px solid var(--paper-dark); border-radius: 4px; background: var(--white); color: var(--grey); cursor: pointer; }
-.dr-cmp-nav:hover { border-color: var(--young-blood); color: var(--ink); }
-.dr-compare-ind { font-size: 11px; font-weight: 600; color: var(--young-blood); white-space: nowrap; }
-.dr-compare-ind[hidden] { display: none; }
+.f10-cmp { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--paper); }
+.f10-cmp-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.f10-cmp-label { font-size: 9px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--grey); }
+.f10-cmp-cal { position: relative; margin-top: 10px; width: 222px; }
+.f10-cmp-cal[hidden] { display: none; }
+.f10-cmp-nav { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; pointer-events: none; }
+.f10-cmp-nav-btn { pointer-events: auto; font-family: inherit; font-size: 15px; line-height: 1; width: 24px; height: 24px; border: 1px solid var(--paper-dark); border-radius: 4px; background: var(--white); color: var(--grey); cursor: pointer; }
+.f10-cmp-nav-btn:hover { border-color: var(--young-blood); color: var(--ink); }
+.f10-cmp-ind { font-size: 11px; font-weight: 600; color: var(--young-blood); white-space: nowrap; }
+.f10-cmp-ind[hidden] { display: none; }
 .seg { display: inline-flex; border: 1px solid var(--paper-dark); border-radius: 4px; overflow: hidden; }
 .seg button { font-family: inherit; font-size: 11px; padding: 6px 11px; border: none; background: var(--white); color: var(--grey); cursor: pointer; letter-spacing: 0.04em; }
 .seg button.active { background: var(--young-blood); color: var(--stabilo); }

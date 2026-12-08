@@ -661,14 +661,17 @@ function f10PacingTab(cfg){
 
     const latest = actuals[0].latest_date;
     if(rowFilter){
+      // A wrapper that calls load() without ctx still gives the filter { filters: {} }.
+      const fctx = Object.assign({}, ctx || {});
+      if(!fctx.filters) fctx.filters = {};
       const grpOf = g => byGroup ? (g == null ? '' : g) : null;
-      const keepActual = r => !!rowFilter({ kind: 'actual', platform: r.channel, group: grpOf(r.grp) }, ctx);
+      const keepActual = r => !!rowFilter({ kind: 'actual', platform: r.channel, group: grpOf(r.grp) }, fctx);
       actuals = actuals.filter(keepActual);
       monthly = monthly.filter(keepActual);
       dailyAll = dailyAll.filter(keepActual);
       targets = targets.filter(t => {
         const code = String(t.platform).toLowerCase();
-        return !!rowFilter({ kind: 'target', platform: platformMap[code] != null ? platformMap[code] : t.platform, group: grpOf(t.group_name) }, ctx);
+        return !!rowFilter({ kind: 'target', platform: platformMap[code] != null ? platformMap[code] : t.platform, group: grpOf(t.group_name) }, fctx);
       });
     }
     const currentMonth = startOfMonth(latest);

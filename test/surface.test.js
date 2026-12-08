@@ -25,7 +25,27 @@ test('the table parses to one unique name per row', () => {
   assert.ok(rows.length > 40);
   const names = rows.map((r) => r.name);
   assert.strictEqual(new Set(names).size, names.length);
-  rows.forEach((r) => assert.match(r.kind, /^(function|global|element id)/, r.name));
+  rows.forEach((r) => assert.match(r.kind, /^(function|global|element id|css class)/, r.name));
+  assert.ok(rows.filter((r) => r.kind === 'css class').length >= 20, 'CSS classes for tab bodies are listed');
+});
+
+test('every listed CSS class is defined in f10-growth-shared.css', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'f10-growth-shared.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  surface().filter((r) => r.kind === 'css class').forEach((r) => {
+    assert.strictEqual(r.file, 'f10-growth-shared.css', r.name);
+    assert.match(css, new RegExp('\\.' + r.name.replace(/-/g, '\\-') + '(?![\\w-])'), r.name);
+  });
+});
+
+test('classes the shared builders emit are in the supported list', async () => {
+  const supported = new Set(surface().filter((r) => r.kind === 'css class').map((r) => r.name));
+  const page = boot();
+  page.run(`document.getElementById('app').innerHTML = '<div class="table-wrap" id="t1"></div><div class="table-wrap" id="t2"></div><div id="k"></div>';
+    document.getElementById('k').innerHTML = kpiCard('Spend', '$1', 'sub', 2, 1, false, { highlight: true }) + f10PaceBadge(1, 'spend');
+    buildTable('t1', [{ label: 'A' }, { label: 'B', num: true }], [['x', '1']], { sortable: false });
+    buildTable('t2', [], []);`);
+  const used = new Set([...page.document.querySelectorAll('#app [class]')].flatMap((el) => [...el.classList]));
+  used.forEach((c) => assert.ok(supported.has(c), c));
 });
 
 test('every listed function exists after the framework loads', () => {

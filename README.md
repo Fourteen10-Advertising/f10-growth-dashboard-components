@@ -150,8 +150,13 @@ controls: { compare: true }                                  // Previous period,
 controls: { compare: { options: ['auto', 'custom'] } }       // tabs keep their own YoY / PoP window unless the viewer picks custom dates
 ```
 
-`options` picks which buttons show and in what order; the first one is the
-starting choice. When the committed choice differs from the starting one, a short
+`options` picks which buttons show and in what order. The starting choice is the
+first option that is not `custom`, because custom has no dates until the viewer
+picks them: `['custom', 'prev']` starts on `prev`. If `custom` is the only option,
+the dashboard starts as `auto` (`ctx.compare` is `{ mode: 'auto', s: null, e: null }`,
+so each tab uses its own window) until the viewer picks dates, and no button is
+highlighted. So `ctx.compare.s` and `e` are never null unless the mode is `auto`.
+When the committed choice differs from the starting one, a short
 note (for example "vs previous year", or the custom dates) shows under the date trigger.
 `prev` and `year` follow the date range when it changes; a custom window stays
 until the viewer changes it. Choosing Custom dates without picking a day keeps the
@@ -298,7 +303,7 @@ tabs: [
 | `outlook` | no | Adds a spend-by-month table and bar chart under the pacing table: actual spend for past months, this month's spend to date and budget, and the budget for upcoming months. `true` shows 2 months back and 2 ahead; `{ pastMonths, futureMonths }` sets the window. Budgets come from the same targets table, so upcoming months only show once their rows are in the targets sheet. It also adds a spend-by-week table: `pastWeeks` weeks of actual spend (default 2), this week and `futureWeeks` weeks ahead (default 2) projected at each row's average daily spend over the last `runRateDays` days of data (default 3). Set both week counts to 0 to leave the weekly table out. Spend only. Default off. |
 | `platformLabels` | no | `{ channelValue: 'Display name' }`. Names the platform rows in the pacing, month and week tables, for a mart whose channel values are codes (`gads`, `meta`). Without it the platform view shows the raw channel value and the group view's platform totals use built-in names for common codes. |
 | `columns` | no | Extra status-table columns after the built-in ones: `[{ label, num, value(row) }]`. `value` gets the [pacing row](#pacing-row) and returns the cell HTML. `num: true` right-aligns and sorts numerically. |
-| `rowFilter` | no | `(row, ctx) => boolean`. Keeps or drops each actuals and targets row before anything is summed, so KPIs, tables and charts agree. `row` is `{ kind, platform, group }`: `kind` is `'actual'` or `'target'`; `platform` is the mart's channel value (a target's platform code goes through `platformMap` first); `group` is the group name when `byGroup` is on, else `null`. `ctx` is the tab's ctx, so the filter can follow a dashboard filter. Use it instead of wrapping or replacing `runQuery`. |
+| `rowFilter` | no | `(row, ctx) => boolean`. Keeps or drops each actuals and targets row before anything is summed, so KPIs, tables and charts agree. `row` is `{ kind, platform, group }`: `kind` is `'actual'` or `'target'`; `platform` is the mart's channel value (a target's platform code goes through `platformMap` first); `group` is the group name when `byGroup` is on, else `null`. `ctx` is the tab's ctx, so the filter can follow a dashboard filter. If a page wraps the tab's `load`, the wrapper should pass ctx through (`load: ctx => tab.load(ctx)`); called without one, the filter gets `{ filters: {} }`. Use it instead of wrapping or replacing `runQuery`. |
 | `id` / `group` / `navLabel` / `title` / `sub` / `dot` | no | Chrome overrides; sensible defaults. |
 
 Targets are full-month figures; the tab prorates them
@@ -375,8 +380,8 @@ semantic model, the viz-spec contract, and the analytics funnel, and
 
 ## Supported surface
 
-Client code may use the functions, globals and element ids below, and nothing else
-from the framework. They are covered by semver: a minor or patch release keeps
+Client code may use the functions, globals, element ids and CSS classes below, and
+nothing else from the framework. They are covered by semver: a minor or patch release keeps
 them working; removing or changing one is a major release. Everything else (for
 example `F10G`, `loadActive`, `switchTab`, `getCtx`, `showError`, `f10PacingChart`,
 the `dr*` and `f10Cmp*` helpers, `#f10-dr-pop` and the rest of the date picker's
@@ -433,6 +438,59 @@ One row per name. In element ids, `{...}` stands for a value from your config.
 | `refresh-btn` | element id | f10-growth-shell.js | Refresh button: `click()` reloads the active tab |
 | `f10-start` | element id | f10-growth-shell.js | Committed range start (YYYY-MM-DD), read only |
 | `f10-end` | element id | f10-growth-shell.js | Committed range end (YYYY-MM-DD), read only |
+
+### CSS classes for tab bodies
+
+Tab bodies and `load` output may use these classes from `f10-growth-shared.css`
+(the shared builders such as `kpiCard` and `buildTable` emit some of them). A page
+may use them; it should not restyle them. One row per class.
+
+| Name | Kind | File | Use |
+|---|---|---|---|
+| `kpi-grid` | css class | f10-growth-shared.css | Grid of KPI cards |
+| `kpi-card` | css class | f10-growth-shared.css | One KPI card (emitted by `kpiCard`) |
+| `highlight` | css class | f10-growth-shared.css | Accent KPI card, with `kpi-card` |
+| `kpi-label` | css class | f10-growth-shared.css | KPI label |
+| `kpi-value` | css class | f10-growth-shared.css | KPI value |
+| `kpi-sub` | css class | f10-growth-shared.css | KPI sub-line |
+| `kpi-change` | css class | f10-growth-shared.css | Change chip, in a card or a table cell |
+| `change-up` | css class | f10-growth-shared.css | Good change, with `kpi-change` |
+| `change-down` | css class | f10-growth-shared.css | Bad change, with `kpi-change` |
+| `change-na` | css class | f10-growth-shared.css | No comparison, with `kpi-change` |
+| `sub-label` | css class | f10-growth-shared.css | Small heading between blocks |
+| `table-card` | css class | f10-growth-shared.css | Card around a table |
+| `table-card-header` | css class | f10-growth-shared.css | Table card title |
+| `table-wrap` | css class | f10-growth-shared.css | Scrolling table container (pass its id to `buildTable`) |
+| `num` | css class | f10-growth-shared.css | Right-aligned tabular figures in a cell |
+| `name-cell` | css class | f10-growth-shared.css | Truncated name cell |
+| `no-data` | css class | f10-growth-shared.css | Empty-state text |
+| `charts-grid` | css class | f10-growth-shared.css | Grid of chart cards |
+| `chart-card` | css class | f10-growth-shared.css | Card around a chart |
+| `chart-card-title` | css class | f10-growth-shared.css | Chart card title |
+| `chart-wrap` | css class | f10-growth-shared.css | Sized chart container holding the `<canvas>` |
+| `metric-seg` | css class | f10-growth-shared.css | Toggle chip row for `f10ToggleChart` |
+| `metric-dot` | css class | f10-growth-shared.css | Colour dot in a toggle chip |
+| `seg` | css class | f10-growth-shared.css | Single-select segmented buttons |
+| `info-box` | css class | f10-growth-shared.css | Explanatory note |
+| `warn-box` | css class | f10-growth-shared.css | Warning note |
+| `badge` | css class | f10-growth-shared.css | Status badge |
+| `badge-green` | css class | f10-growth-shared.css | Badge colour |
+| `badge-red` | css class | f10-growth-shared.css | Badge colour |
+| `badge-blue` | css class | f10-growth-shared.css | Badge colour |
+| `badge-orange` | css class | f10-growth-shared.css | Badge colour |
+| `badge-grey` | css class | f10-growth-shared.css | Badge colour |
+| `badge-purple` | css class | f10-growth-shared.css | Badge colour |
+
+Internal classes, which can change in any release and which a page should neither
+use nor restyle: the sidebar and header (`sidebar-header`, `client-name`,
+`report-name`, `nav-link`, `nav-dot`, `nav-group-label`, `nav-group-items`,
+`nav-group-arrow`, `sidebar-footer`, `page-header`, `header-right`, `last-updated`,
+`refresh-btn`), the controls bar and date picker (`controls-bar`, `ctrl`,
+`daterange` and every `daterange-*`, every `dr-*`, every `f10-cmp*`), the section
+chrome (`section`, `section-header`, `section-title`, `section-sub`, `error-box`),
+the loading overlay (`spinner`, `loading-text`), table sorting (`sortable`,
+`sort-ind`), the Ask tab (every `ask-*`), and state classes (`active`, `hidden`,
+`show`, `open`).
 
 Ids your own tab bodies create are yours. The manifest fields, `ctx`, and the
 `f10PacingTab` and `f10AskTab` options are documented in their sections above.
