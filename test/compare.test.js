@@ -159,6 +159,33 @@ test('options choose and order the choices; auto leaves the window to each tab',
   assert.deepStrictEqual(plain(seen.at(-1)), { mode: 'custom', s: '2026-10-20', e: '2026-10-20' }, 'one click is a one-day range, like the main picker');
 });
 
+test('a custom window in another year than the main range shows its year', async () => {
+  const { page, doc, loads } = await openPage();
+  page.click('#f10-dr-trigger');
+  cmpBtn(doc, 'custom').click();
+  for (let i = 0; i < 10; i++) page.click('#f10-cmp-cal .f10-cmp-nav-btn[data-nav="-1"]');
+  assert.strictEqual(doc.querySelector('#f10-cmp-month .dr-month-title').textContent, 'December 2025');
+  page.click('#f10-cmp-month .dr-day[data-d="2025-12-01"]');
+  assert.strictEqual(doc.getElementById('f10-cmp-sel').textContent, '1 Dec 2025 – pick end date');
+  page.click('#f10-cmp-month .dr-day[data-d="2025-12-07"]');
+  assert.strictEqual(doc.getElementById('f10-cmp-sel').textContent, '1 Dec 2025 – 7 Dec 2025');
+  page.click('#f10-dr-apply');
+  await page.settle();
+  assert.strictEqual(doc.getElementById('f10-cmp-ind').textContent, 'vs 1 Dec 2025 – 7 Dec 2025');
+  assert.deepStrictEqual(plain(loads.at(-1)), { mode: 'custom', s: '2025-12-01', e: '2025-12-07' });
+
+  // A window crossing into the main range's year shows both years.
+  page.click('#f10-dr-trigger');
+  page.click('#f10-cmp-cal .f10-cmp-nav-btn[data-nav="1"]');
+  page.click('#f10-cmp-month .dr-day[data-d="2026-01-04"]');
+  page.click('#f10-cmp-cal .f10-cmp-nav-btn[data-nav="-1"]');
+  page.click('#f10-cmp-month .dr-day[data-d="2025-12-29"]');
+  assert.strictEqual(doc.getElementById('f10-cmp-sel').textContent, '29 Dec 2025 – 4 Jan 2026');
+  page.click('#f10-dr-apply');
+  await page.settle();
+  assert.strictEqual(doc.getElementById('f10-cmp-ind').textContent, 'vs 29 Dec 2025 – 4 Jan 2026');
+});
+
 test('custom is never the starting choice: first non-custom option, else auto', async () => {
   const start = async (options) => {
     const page = boot();
