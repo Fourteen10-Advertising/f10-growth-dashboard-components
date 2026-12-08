@@ -13,14 +13,17 @@ const { boot } = require('./helpers/harness');
 
 const CAMPAIGNS = { AU: ['AU Brand', 'AU Search'], NZ: ['NZ Search'] };
 
-async function render() {
-  const page = boot({ route: (sql) => {
+/* opts.guard (default true): the documented check that ctx.filters still matches the
+   parent select before refilling. opts.delay: (sql) => ms for the fake proxy. */
+async function render(opts = {}) {
+  const page = boot({ delay: opts.delay, route: (sql) => {
     const m = /region = '(\w+)'/.exec(sql);
     const list = m ? CAMPAIGNS[m[1]] : [...CAMPAIGNS.AU, ...CAMPAIGNS.NZ];
     return list.map((campaign_name) => ({ campaign_name }));
   } });
   page.run(`
     window.SEEN = [];
+    const GUARD = ${opts.guard !== false};
     renderGrowthDashboard({
       clientName: 'Client A',
       filters: {
@@ -31,6 +34,7 @@ async function render() {
         window.SEEN.push(ctx.filters);
         const where = ctx.filters.region ? " WHERE region = '" + sqlStr(ctx.filters.region) + "'" : '';
         const rows = await runQuery('SELECT DISTINCT campaign_name FROM campaigns' + where);
+        if (GUARD && document.getElementById('f-region').value !== ctx.filters.region) return;   // a newer load is on its way
         const sel = document.getElementById('f-campaign'), cur = sel.value;
         const names = rows.map(r => r.campaign_name);
         sel.innerHTML = '<option value="">All campaigns</option>' + names.map(nm => '<option value="' + nm.replace(/"/g, '&quot;') + '">' + nm + '</option>').join('');
@@ -64,4 +68,23 @@ test('changing the parent clears a stale child value before the shell reloads', 
   await page.settle();
   assert.deepStrictEqual(seen().at(-1), { region: 'NZ', campaign: '' }, 'the reload never saw the AU campaign with NZ');
   assert.deepStrictEqual(options(), ['', 'NZ Search']);
+});
+
+test('two quick parent changes: the older query finishing last does not overwrite the options', async () => {
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const quick = async (guard) => {
+    // The AU query answers slowly, the NZ query at once, so AU finishes last.
+    const { page, options, seen } = await render({ guard, delay: (sql) => (/'AU'/.test(sql) ? 60 : 0) });
+    page.change('#f-region', 'AU');
+    page.change('#f-region', 'NZ');
+    await wait(150);
+    await page.settle();
+    return { options: options(), last: seen().at(-1), region: page.document.getElementById('f-region').value };
+  };
+  const guarded = await quick(true);
+  assert.strictEqual(guarded.region, 'NZ');
+  assert.deepStrictEqual(guarded.options, ['', 'NZ Search'], 'options follow the newest parent value');
+  // Without the check the stale AU result wins, which is why the README asks for it.
+  const unguarded = await quick(false);
+  assert.deepStrictEqual(unguarded.options, ['', 'AU Brand', 'AU Search']);
 });

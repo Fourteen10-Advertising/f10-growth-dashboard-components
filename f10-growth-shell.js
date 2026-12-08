@@ -487,8 +487,6 @@ function f10CmpRender(){
 function f10CmpRenderSel(){
   const st = F10G._cmp.stage, el = document.getElementById('f10-cmp-sel');
   if(!el) return;
-  if(st.mode !== 'custom') el.textContent = '';
-  else if(!st.selStart) el.textContent = 'Pick a start and end date';
   const dr = F10G._dr, ref = dr.selEnd || dr.selStart || dr.end;     // the main range being staged
   if(st.mode !== 'custom') el.textContent = '';
   else if(!st.selStart) el.textContent = 'Pick a start and end date';
@@ -548,7 +546,8 @@ function f10TabRange(prev, tab){
     if(!F10G._drSaved) F10G._drSaved = { s: dr.start, e: dr.end };
     let r = null;
     try { r = tab.defaultRange({ s: F10G._drSaved.s, e: F10G._drSaved.e, today: today() }); } catch(err){ console.error(err); }
-    if(r && sqlDate(r.s) && sqlDate(r.e) && r.s <= r.e) f10SetRange(r.s, r.e);
+    // Must return { s, e } synchronously; a Promise (or anything invalid) is ignored.
+    if(r && typeof r.then !== 'function' && sqlDate(r.s) && sqlDate(r.e) && r.s <= r.e) f10SetRange(r.s, r.e);
   } else if(F10G._drSaved){
     f10SetRange(F10G._drSaved.s, F10G._drSaved.e);
     F10G._drSaved = null;

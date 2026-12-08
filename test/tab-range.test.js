@@ -25,6 +25,7 @@ async function render(extra) {
         { id: 'lastmonth', body: '', load: rec, defaultRange: ({ today }) => { const lm = addDays(startOfMonth(today), -1); return { s: startOfMonth(lm), e: endOfMonth(lm) }; } },
         { id: 'broken', body: '', load: rec, defaultRange: () => { throw new Error('bad'); } },
         { id: 'invalid', body: '', load: rec, defaultRange: () => ({ s: '2026-11-20', e: '2026-11-01' }) },
+        { id: 'async', body: '', load: rec, defaultRange: async () => ({ s: '2026-11-01', e: '2026-11-16' }) },
       ],
     }, ${extra || '{}'}));`, 'tab-range-page.js');
   await page.settle();
@@ -109,4 +110,8 @@ test('a default that throws or is not a valid range leaves the range alone and t
   await go('invalid');
   assert.strictEqual(last().tab, 'invalid');
   assert.deepStrictEqual(range().slice(0, 2), ['2026-11-05', '2026-11-18']);
+  await go('async');                                       // a Promise is not a range: ignored
+  assert.strictEqual(last().tab, 'async');
+  assert.deepStrictEqual(range().slice(0, 2), ['2026-11-05', '2026-11-18']);
+  assert.strictEqual(last().dates.s, '2026-11-05');
 });

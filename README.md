@@ -115,7 +115,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `filters` | no | Array of filter ids to show on this tab |
 | `granularity` | no | `true` to show the Daily/Weekly/Monthly selector on this tab |
 | `dateRange` | no | `false` hides the date control while this tab is active and passes it `ctx.dates` as `null` (and no `ctx.compare`), the same as `controls.dateRange: false` but for one tab. For tabs whose data ignores the selected range (for example a fixed month-to-date view). The selected range is kept and comes back on the other tabs. Use this instead of hiding `#ctrl-dates` from page code; that id and the sidebar stay internal |
-| `defaultRange` | no | `({ s, e, today }) => ({ s, e })`. Opening this tab commits the returned range (YYYY-MM-DD, `s <= e`) and updates the date label before the tab loads; `s` / `e` passed in are the range committed before the tab opened. The picker stays usable on the tab, so a viewer can pick another range (for example a past month). Leaving for a tab without `defaultRange` restores the range from before, so the default never leaks into other tabs; moving between two tabs that both have one applies each default and still restores the original range at the end. Clicking the open tab again keeps the viewer's range. A function that throws or returns an invalid range leaves the range alone. Example, month to date ending on the latest data day: `defaultRange: ({ e }) => ({ s: startOfMonth(latest || e), e: latest || e })`. Use this instead of writing `#f10-start`, `#f10-end` or the date label from page code |
+| `defaultRange` | no | `({ s, e, today }) => ({ s, e })`. Opening this tab commits the returned range (YYYY-MM-DD, `s <= e`) and updates the date label before the tab loads; `s` / `e` passed in are the range committed before the tab opened. The picker stays usable on the tab, so a viewer can pick another range (for example a past month). Leaving for a tab without `defaultRange` restores the range from before, so the default never leaks into other tabs; moving between two tabs that both have one applies each default and still restores the original range at the end. Clicking the open tab again keeps the viewer's range. A function that throws or returns an invalid range leaves the range alone. It must return `{ s, e }` directly, not a Promise: an async function's result is ignored. A page that needs the latest data day should fetch it once at startup into a variable and fall back to `e` until it arrives. Example, month to date ending on the latest data day: `let latest = null; runQuery('SELECT MAX(date) AS d FROM ...').then(r => { latest = r[0] && r[0].d; });` then `defaultRange: ({ e }) => ({ s: startOfMonth(latest || e), e: latest || e })`. Use this instead of writing `#f10-start`, `#f10-end` or the date label from page code |
 | `body` | yes | HTML for the section's inner content (the element ids your `load` writes into) |
 | `load` | yes | `async (ctx) => {…}` — runs the SQL and renders. Throwing surfaces a tidy error in the tab; the shell handles the loading overlay |
 
@@ -188,7 +188,10 @@ changes. For a filter whose options depend on other filters or on the date range
 1. Give the dependent filter `options: []` so the shell never writes options of its own.
 2. In the tab's `load(ctx)`, after its query, replace the options of
    `#f-{filterId}` from the rows, keeping the current value if it is still offered
-   and falling back to `''` (All) if not.
+   and falling back to `''` (All) if not. Before refilling, check that
+   `ctx.filters` still matches the current parent select value, and skip the
+   refill if it does not: a later change started a newer load, and an older query
+   that finishes last must not overwrite its options.
 3. On each parent filter's select, add a capture-phase `change` listener that sets
    the dependent select's value to `''`. It runs before the shell's own listener,
    so the reload never pairs a new parent value with a stale child value.
@@ -199,6 +202,7 @@ filters: {
   campaign: { label: 'Campaign', allLabel: 'All campaigns', options: [] },
 },
 // in the tab's load(ctx), after the query:
+if(document.getElementById('f-region').value !== ctx.filters.region) return;   // a newer load is on its way
 const sel = document.getElementById('f-campaign'), cur = sel.value;
 sel.innerHTML = '<option value="">All campaigns</option>' + names.map(nm => `<option value="${nm.replace(/"/g, '&quot;')}">${nm}</option>`).join('');
 sel.value = names.includes(cur) ? cur : '';

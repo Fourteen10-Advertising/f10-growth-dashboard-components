@@ -36,6 +36,7 @@ function toBQ(rows) {
  *   opts.srcDir   directory holding the framework files (default: this repo)
  *   opts.route    (sql) => rows for the fake BigQuery proxy (default: no rows)
  *   opts.onQuery  (sql, window) => void, called on every proxy request
+ *   opts.delay    (sql) => ms before that request answers (default 0)
  *   opts.now      ISO timestamp the page clock is fixed to
  */
 function boot(opts = {}) {
@@ -66,6 +67,8 @@ function boot(opts = {}) {
     queries.push(body.query);
     if (opts.onQuery) opts.onQuery(body.query, window);
     const rows = route(body.query || '');
+    const ms = opts.delay ? opts.delay(body.query || '') : 0;
+    if (ms) await new Promise((r) => setTimeout(r, ms));
     return { ok: true, status: 200, json: async () => toBQ(rows) };
   };
 
