@@ -544,6 +544,12 @@ function switchTab(tabId){
   });
   const gran = document.getElementById('ctrl-gran');
   if(gran) gran.classList.toggle('hidden', !(tab && tab.granularity));
+  /* Per-tab dateRange:false hides the date control on that tab (getCtx then passes
+     dates null). Only managed when some tab uses it, so other dashboards are untouched. */
+  if((F10G.cfg.tabs || []).some(t => t.dateRange === false)){
+    const dates = document.getElementById('ctrl-dates');
+    if(dates) dates.classList.toggle('hidden', !!(tab && tab.dateRange === false));
+  }
 
   loadActive();
 }
@@ -556,7 +562,8 @@ function getCtx(){
   });
   let dates = null;
   const startEl = document.getElementById('f10-start'), endEl = document.getElementById('f10-end');
-  if(startEl && endEl){
+  const tab = currentTab();
+  if(startEl && endEl && !(tab && tab.dateRange === false)){
     const s = sqlDate(startEl.value), e = sqlDate(endEl.value);
     if(!s || !e) throw new Error('Invalid date range');
     dates = computePeriods(s, e);

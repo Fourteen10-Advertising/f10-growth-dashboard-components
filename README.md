@@ -114,6 +114,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 | `warn` | no | HTML for a warning box above the body |
 | `filters` | no | Array of filter ids to show on this tab |
 | `granularity` | no | `true` to show the Daily/Weekly/Monthly selector on this tab |
+| `dateRange` | no | `false` hides the date control while this tab is active and passes it `ctx.dates` as `null` (and no `ctx.compare`), the same as `controls.dateRange: false` but for one tab. For tabs whose data ignores the selected range (for example a fixed month-to-date view). The selected range is kept and comes back on the other tabs. Use this instead of hiding `#ctrl-dates` from page code; that id and the sidebar stay internal |
 | `body` | yes | HTML for the section's inner content (the element ids your `load` writes into) |
 | `load` | yes | `async (ctx) => {…}` — runs the SQL and renders. Throwing surfaces a tidy error in the tab; the shell handles the loading overlay |
 
@@ -122,7 +123,7 @@ The entire dashboard body is `<div id="app"></div>`. Define a config manifest, l
 ```js
 {
   tab,          // active tab id
-  dates,        // computePeriods(start, end): { s, e, days, pyS, pyE, ppS, ppE } (null if dateRange is off)
+  dates,        // computePeriods(start, end): { s, e, days, pyS, pyE, ppS, ppE } (null if dateRange is off, for the dashboard or this tab)
   filters,      // { filterId: selectedValue } ('' means All)
   granularity,  // 'day' | 'week' | 'month'
   compare,      // only when controls.compare is set: { mode, s, e } (see below)
@@ -385,7 +386,7 @@ nothing else from the framework. They are covered by semver: a minor or patch re
 them working; removing or changing one is a major release. Everything else (for
 example `F10G`, `loadActive`, `switchTab`, `getCtx`, `showError`, `f10PacingChart`,
 the `dr*` and `f10Cmp*` helpers, `#f10-dr-pop` and the rest of the date picker's
-markup, `#{pacingId}-table` and the other ids inside a built-in tab) is internal
+markup, `#ctrl-dates` and the other `ctrl-*` wrappers, `#sidebar` and its links, `#{pacingId}-table` and the other ids inside a built-in tab) is internal
 and can change in any release. If a dashboard needs something that is not listed,
 add a general, documented option to the framework instead of reaching in.
 

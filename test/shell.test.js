@@ -109,6 +109,37 @@ test('a load that throws shows a tidy error in that tab and clears the loading o
   assert.strictEqual(doc.getElementById('err-overview').innerHTML, '');
 });
 
+test('a tab with dateRange false hides the date control on that tab and gets dates null', async () => {
+  const { page, doc, seen } = await render((cfg) => {
+    cfg.controls.compare = true;
+    cfg.tabs[2].dateRange = false;            // 'notes'
+  });
+  const dateCtrl = () => doc.getElementById('ctrl-dates');
+  assert.ok(!dateCtrl().classList.contains('hidden'));
+  assert.strictEqual(seen.at(-1).dates.s, '2026-11-05');
+  page.click('#sidebar .nav-link[data-tab="notes"]');
+  await page.settle();
+  assert.ok(dateCtrl().classList.contains('hidden'));
+  assert.strictEqual(seen.at(-1).tab, 'notes');
+  assert.strictEqual(seen.at(-1).dates, null);
+  assert.strictEqual('compare' in seen.at(-1), false, 'no compare without dates');
+  page.click('#sidebar .nav-link[data-tab="trend"]');
+  await page.settle();
+  assert.ok(!dateCtrl().classList.contains('hidden'));
+  assert.strictEqual(seen.at(-1).dates.s, '2026-11-05', 'the committed range comes back');
+  assert.strictEqual(seen.at(-1).compare.mode, 'prev');
+});
+
+test('without any per-tab dateRange the shell never touches the date control\'s classes', async () => {
+  const { page, doc } = await render();
+  const dateCtrl = doc.getElementById('ctrl-dates');
+  assert.strictEqual(dateCtrl.className, 'ctrl');
+  dateCtrl.classList.add('hidden');           // a page that hid it itself keeps that state
+  page.click('#sidebar .nav-link[data-tab="trend"]');
+  await page.settle();
+  assert.strictEqual(dateCtrl.className, 'ctrl hidden');
+});
+
 test('controls.dateRange false leaves out the picker and passes dates null', async () => {
   const { doc, seen } = await render((cfg) => { cfg.controls = { dateRange: false }; });
   assert.strictEqual(doc.getElementById('f10-daterange'), null);
